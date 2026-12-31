@@ -69,6 +69,11 @@ def run(browser, locale, root):
 
     def answer(*args):
         history.model.ACTIVE_STREAM.get().write("Hello")
+        if args[1]["question"] == "Wait for cancellation":
+            for _ in range(500):
+                if history.model.ACTIVE_STREAM.get().cancelled():
+                    raise InterruptedError
+                time.sleep(.02)
         time.sleep(.15)
         return "# Example\n**蓝色** <img src=x>\n```py\nprint(1)\n```\n|A|B|\n|-|-|\n|1|2|"
 
@@ -85,6 +90,33 @@ def run(browser, locale, root):
         page.wait_for_selector("#log table")
         assert not desktop.path.exists()
         assert page.locator("#log img").count() == 0
+        # Reload must clean up even when pagehide could not send the signed clear.
+        page.evaluate("cleanupPost=null")
+        page.reload()
+        page.wait_for_selector("#chat")
+        assert session.live.job is None
+        assert page.inner_text("#log") == ""
+        page.fill("#question", "Wait for cancellation")
+        page.click("#chat button")
+        page.wait_for_selector("#log .reply span")
+        page.click("#stop")
+        page.wait_for_function("!liveKey && !sessionStorage.getItem(cleanupKey)")
+        assert session.live.job is None
+        assert "Hello" not in page.inner_text("#log")
+        assert ("已停止" if china else "Stopped") in page.inner_text("#log")
+        page.fill("#question", "Navigation")
+        page.click("#chat button")
+        page.wait_for_selector("#log table")
+        page.wait_for_function("!!cleanupPost")
+        page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+        for _ in range(100):
+            page.wait_for_timeout(25)
+            if session.live.job is None:
+                break
+        assert session.live.job is None and not page.inner_text("#log")
+        page.reload()
+        page.wait_for_selector("#chat")
+        chat.reset_mock()
         state = manage(registry, {"action": "status"})
         manage(registry, dict(action="history", revision=state["revision"], generation=state["generation"],
                               history=list(history.RIGHTS)))
@@ -104,7 +136,7 @@ def run(browser, locale, root):
         page.fill("#question", "Continue")
         page.click("#chat button")
         page.wait_for_function("document.querySelectorAll('#log table').length===2")
-        assert dropped and chat.call_count == 3 and page.input_value("#question") == ""
+        assert dropped and chat.call_count == 2 and page.input_value("#question") == ""
         rows = desktop.request(dict(op="read", id=first["id"]))["turns"]
         assert len(rows) == 2 and rows[-1]["question"] == "Continue"
         assert len(chat.call_args.args[1]["history"]) == 1
