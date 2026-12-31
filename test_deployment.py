@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
+from deployment import history_schema
 from deployment.snapshot import snapshot, REMOTE, CONFIG, SIGNER
 
 
@@ -63,7 +64,7 @@ class OfflineRecovery(unittest.TestCase):
             result = subprocess.run(["sh", "setup-release-authority.sh", option], capture_output=True)
             self.assertNotEqual(result.returncode, 0)
 
-    def history(self, scope):
+    def history(self, scope, version=2):
         import sqlite3
         folder = self.home/REMOTE/"Conversations"
         folder.mkdir(mode=0o700, exist_ok=True)
@@ -71,12 +72,10 @@ class OfflineRecovery(unittest.TestCase):
         path.touch(mode=0o600)
         db = sqlite3.connect(path)
         self.addCleanup(db.close)
-        db.executescript("""
-            PRAGMA user_version=2;
-            CREATE TABLE chats(id PRIMARY KEY,title,manual,created,updated,rev,pinned,archived,source,stamp);
-            CREATE TABLE turns(seq,id,chat REFERENCES chats(id),question,answer,status,model,created,changed,refs,superseded);
-            CREATE TABLE requests(id,digest,target);
-        """)
+        for level in range(1, version+1):
+            for statement in history_schema.SCHEMAS[level]:
+                db.execute(statement)
+            db.execute(f"PRAGMA user_version={level}")
         db.execute("INSERT INTO chats(id,title) VALUES(1,?)", (scope,))
         db.commit()
         return db
@@ -170,3 +169,88 @@ snapshot.snapshot("backup", "account", Path(sys.argv[1]), Path(sys.argv[2]))
         index.write_text(json.dumps(legacy))
         snapshot("restore", "account", self.backup, self.staged)
         self.assertFalse((self.staged/REMOTE/"Conversations").exists())
+
+    def test_schema_contract_and_source_immutability(self):
+        db = self.history("personal")
+        original = self.home/REMOTE/"Conversations/personal.sqlite"
+        for damage in (
+            "PRAGMA user_version=1",
+            "ALTER TABLE turns DROP COLUMN refs",
+            "DROP INDEX active",
+            "DROP INDEX active; CREATE INDEX active ON turns(status)",
+            "DROP INDEX timeline; CREATE INDEX timeline ON turns(seq,chat)",
+            "DROP INDEX recent",
+            "ALTER TABLE chats ADD COLUMN preference TEXT",
+            "ALTER TABLE requests ADD COLUMN unexpected INTEGER",
+            "DROP TABLE requests; CREATE TABLE requests(id TEXT, digest TEXT, target TEXT)",
+            "DROP TABLE turns; CREATE TABLE turns AS SELECT 1 AS seq",
+            "DROP INDEX active; PRAGMA user_version=1",
+        ):
+            with self.subTest(damage=damage):
+                db.executescript("BEGIN;"+damage+";COMMIT;")
+                before = original.read_bytes()
+                with self.assertRaises(ValueError):
+                    snapshot("backup", "account", self.home, self.backup)
+                self.assertFalse(self.backup.exists())
+                self.assertEqual(original.read_bytes(), before)
+                db.close()
+                original.unlink()
+                db = self.history("personal")
+
+    def test_genuine_versions_and_interrupted_migration_probe(self):
+        import sqlite3
+        from unittest.mock import patch
+        from contextlib import closing
+        self.history("personal", 1)
+        self.history("work", 2)
+        path = REMOTE/"Conversations/personal.sqlite"
+        before = (self.home/path).read_bytes()
+        migrate = history_schema.migrate
+        def interrupt(probe, db):
+            if probe is None:
+                return migrate(probe, db)
+            self.assertNotEqual(probe, self.home/path)
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(history_schema.SCHEMAS[2][0])
+            raise KeyboardInterrupt
+        with patch.object(history_schema, "migrate", side_effect=interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                snapshot("backup", "account", self.home, self.backup)
+        self.assertFalse(self.backup.exists())
+        self.assertEqual(before, (self.home/path).read_bytes())
+        snapshot("backup", "account", self.home, self.backup)
+        saved = (self.backup/path).read_bytes()
+        with patch.object(history_schema, "migrate", side_effect=interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                snapshot("restore", "account", self.backup, self.staged)
+        self.assertFalse(self.staged.exists())
+        self.assertEqual(saved, (self.backup/path).read_bytes())
+        snapshot("restore", "account", self.backup, self.staged)
+        self.assertEqual(saved, (self.staged/path).read_bytes())
+        with closing(sqlite3.connect(self.staged/path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            migrate(self.staged/path, db)
+            self.assertEqual(db.execute("SELECT title,preference FROM chats").fetchone(), ("personal", "quality"))
+
+    def test_restore_mislabeled_archive_even_with_matching_inventory(self):
+        import hashlib
+        import sqlite3
+        from contextlib import closing
+        self.history("personal")
+        snapshot("backup", "account", self.home, self.backup)
+        snapshot("restore", "account", self.backup, self.staged)
+        path = REMOTE/"Conversations/personal.sqlite"
+        before = (self.staged/path).read_bytes()
+        bad = self.backup/path
+        with closing(sqlite3.connect(bad)) as db:
+            db.execute("PRAGMA user_version=1")
+        index = self.backup/"inventory"
+        inventory = json.loads(index.read_bytes())
+        inventory["files"][str(path)][0] = hashlib.sha256(bad.read_bytes()).hexdigest()
+        inventory["history"]["personal.sqlite"] = 1
+        index.write_text(json.dumps(inventory))
+        for target in (self.staged, self.root/"invalid"):
+            with self.assertRaises(ValueError):
+                snapshot("restore", "account", self.backup, target)
+        self.assertFalse((self.root/"invalid").exists())
+        self.assertEqual(before, (self.staged/path).read_bytes())

@@ -12,6 +12,13 @@ import re
 import stat
 import sys
 
+if __package__:
+    from . import history_schema
+else:
+    # The owner wizard invokes this reviewed script in isolated Python mode.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import history_schema
+
 REMOTE = Path("Library/Application Support/Lemma/Remote")
 CONFIG = Path(".config/local-intelligence")
 SIGNER = Path(".lemma-authority")
@@ -73,24 +80,50 @@ def private_history(path, directory=False):
             and not info.st_mode & 0o077 and (directory or info.st_nlink == 1))
 
 
+def structure(db):
+    # Compare with DDL produced by this SQLite engine. Include automatic indexes,
+    # partial predicates, column defaults, UNIQUE, AUTOINCREMENT and FK actions.
+    definitions = db.execute("""SELECT type,name,tbl_name,sql FROM sqlite_master
+        WHERE name NOT IN ('sqlite_stat1','sqlite_stat4') ORDER BY type,name""")
+    return [(kind, name, table, sql) for kind, name, table, sql in definitions]
+
+
+def validate(db):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    require(version in history_schema.SCHEMAS)
+    with closing(sqlite3.connect(":memory:")) as reference:
+        for level in range(1, version+1):
+            for sql in history_schema.SCHEMAS[level]:
+                reference.execute(sql)
+        if structure(reference) != structure(db):
+            # Only the 7E additive extension is allowed on an existing v2.
+            require(version == 2)
+            # Build the latest shape from scratch without touching an archive.
+            with closing(sqlite3.connect(":memory:")) as latest:
+                history_schema.migrate(None, latest)
+                require(structure(latest) == structure(db))
+    require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)])
+    require(db.execute("PRAGMA foreign_key_check").fetchone() is None)
+    return version
+
+
 def checked_history(path):
-    # Only open the standalone staged copy. Never trust archived WAL or journals.
-    with closing(sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1", uri=True)) as db:
-        db.execute("PRAGMA trusted_schema=OFF")
-        version = db.execute("PRAGMA user_version").fetchone()[0]
-        require(version in (1, 2))
-        require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)])
-        require(db.execute("PRAGMA foreign_key_check").fetchone() is None)
-        tables = {row[0] for row in db.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-        require(tables == {"chats", "turns", "requests"})
-        require(not db.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view')").fetchone())
-        db.execute("SELECT id,title,manual,created,updated,rev,pinned,archived,source,stamp FROM chats LIMIT 0")
-        db.execute("SELECT id,digest,target FROM requests LIMIT 0")
-        db.execute("SELECT seq,id,chat,question,answer,status,model,created,changed,refs FROM turns LIMIT 0")
-        if version == 2:
-            db.execute("SELECT superseded FROM turns LIMIT 0")
-        return version
+    # Work only within the encrypted staging tree. A migration can itself create
+    # a backup. Neither that backup nor the migrated probe enters the inventory.
+    with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+        probe = Path(scratch)/"probe.sqlite"
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1", uri=True)) as db, \
+                closing(sqlite3.connect(probe)) as trial:
+            for connection in (db, trial):
+                connection.execute("PRAGMA trusted_schema=OFF")
+                connection.execute("PRAGMA temp_store=MEMORY")
+                connection.execute("PRAGMA foreign_keys=ON")
+            version = validate(db)
+            db.backup(trial)
+            history_schema.migrate(probe, trial)
+            require(validate(trial) == history_schema.SCHEMA)
+            trial.execute("SELECT preference FROM chats LIMIT 0")
+            return version
 
 
 def copy_history(source, dest, backup):
@@ -115,6 +148,8 @@ def copy_history(source, dest, backup):
             db.backup(copy, pages=256, progress=progress)
             copy.execute("PRAGMA trusted_schema=OFF")
             require(copy.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete")
+            # VACUUM can rebuild a damaged index. Reject damage first.
+            validate(copy)
             copy.execute("VACUUM")
     else:
         # Preserve exact archived bytes for inventory verification.
