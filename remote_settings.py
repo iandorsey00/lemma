@@ -176,4 +176,11 @@ if __name__ == "__main__":
     if updater.web_version(installed(DATA))[:3] < (0, 8, 0):
         print(json.dumps({"upgrade": True}))
     else:
-        print(json.dumps(manage(Registry(DATA), json.load(sys.stdin))))
+        request = json.load(sys.stdin)
+        supported = (DATA / "app/history.py").is_file() and updater.web_version(installed(DATA))[:3] >= (0, 9, 0)
+        if request.get("action") == "history" and request.get("history") and not supported:
+            sys.exit("History requires an updated worker")
+        reply = manage(Registry(DATA), request)
+        if reply.get("paired"):
+            reply["historySupported"] = supported
+        print(json.dumps(reply))

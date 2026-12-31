@@ -1,4 +1,7 @@
 """Phone-sized Web Crypto client, actual paired routes and SQLite, no listener or model."""
+import base64
+import json
+import subprocess
 import secrets
 from pathlib import Path
 import sys
@@ -15,6 +18,19 @@ from remote_settings import manage
 from trusted import Registry, Trusted
 
 ORIGIN = "https://fixture.invalid"
+
+
+def verify(key, signature, message):
+    # Native CryptoKit is tested in macOS CI. Check the same wire signature on Linux.
+    subprocess.run(["node", "-e", """
+        const {createPublicKey,verify}=require('node:crypto');
+        const [pub,sig,msg]=JSON.parse(require('node:fs').readFileSync(0));
+        const raw=Buffer.from(pub,'base64');
+        const key=createPublicKey({format:'jwk',key:{kty:'EC',crv:'P-256',
+          x:raw.subarray(1,33).toString('base64url'),y:raw.subarray(33).toString('base64url')}});
+        if(!verify('sha256',Buffer.from(msg,'base64'),{key,dsaEncoding:'ieee-p1363'},Buffer.from(sig,'base64')))
+          process.exit(1);
+    """], input=json.dumps([key, signature, base64.b64encode(message).decode()]).encode(), check=True)
 
 
 def run(browser, locale, root):
@@ -55,7 +71,7 @@ def run(browser, locale, root):
         return "# Example\n**蓝色** <img src=x>\n```py\nprint(1)\n```\n|A|B|\n|-|-|\n|1|2|"
 
     page.route("**/*", handle)
-    with patch("trusted.verify"), patch.object(history.model, "chat", side_effect=answer) as chat:
+    with patch("trusted.verify", verify), patch.object(history.model, "chat", side_effect=answer) as chat:
         page.goto(ORIGIN)
         page.fill("#code", registry.invite())
         page.click("#pair button")

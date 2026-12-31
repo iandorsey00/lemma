@@ -224,6 +224,86 @@ class Saved(unittest.TestCase):
         self.assertFalse(self.store.path.exists())
         self.assertEqual(self.chat.call_args.args[1]["history"], [])
 
+    def test_real_native_pipe_and_web_package(self):
+        import subprocess
+        import sys
+        import web_release
+        import os
+        from scripts.fixtures import web_release_071 as old
+        # A separate interpreter is the desktop. Both processes see one scoped store.
+        def call(request, script):
+            response = subprocess.check_output([sys.executable, "-IB", script],
+                input=json.dumps(dict(request, scope="personal")).encode(),
+                env={"HOME": str(self.root), "PATH": os.environ["PATH"]})
+            return json.loads(response)
+        placeholder = self.root/"placeholder"
+        placeholder.write_text("fixture")
+        folder = self.root/"candidate"
+        web_release.package(web_release.ROOT, folder, placeholder, placeholder)
+        created = call(dict(op="create", token=token()), "history.py")
+        cid = created["id"]
+        self.assertEqual(call(dict(op="read", id=cid), folder/"history.py")["id"], cid)
+        # A legacy code swap leaves the independent on-disk data untouched.
+        remote = self.root/"Library/Application Support/Lemma/Remote"
+        old.package(web_release.ROOT, remote/"app", placeholder, placeholder)
+        before = (remote/"Conversations/personal.sqlite").read_bytes()
+        (remote/"app/VERSION").write_text("v0.8.0")
+        web_release.swap(remote, folder, "v0.8.0", lambda: True)
+        web_release.swap(remote, next(remote.glob("previous-*/app")), "v0.9.0", lambda: True)
+        self.assertEqual((remote/"Conversations/personal.sqlite").read_bytes(), before)
+        self.assertEqual(call(dict(op="read", id=cid), "history.py")["id"], cid)
+        self.assertEqual(old.installed(remote), "v0.8.0")
+
+    def test_interrupted_migration_is_atomic(self):
+        import sqlite3
+        with patch.object(history, "SCHEMA", 1):
+            cid = self.new()
+        with patch.dict(history.SCHEMAS, {2: [history.SCHEMAS[2][0], "INVALID SQL"]}):
+            with self.assertRaises(sqlite3.Error):
+                self.read(cid)
+        self.assertEqual(self.read(cid)["id"], cid)
+
+    def test_history_permission_withdrawn_mid_answer(self):
+        cid = self.new()
+        self.allow("read", "write")
+        def revoke(*args):
+            self.allow()
+            return "Must not be committed"
+        self.chat.side_effect = revoke
+        self.phone(op="send", token=token(), id=cid, rev=1, text="Sample")
+        row = self.finish(cid)
+        self.assertEqual(row["turns"][-1]["status"], "interrupted")
+        self.assertNotIn("Must not", str(row))
+        with self.assertRaises(Rejected):
+            self.phone(op="read", id=cid)
+
+    def test_profile_restriction_and_untouched_memory(self):
+        profile = self.root/"profile"
+        profile.touch(mode=0o600)
+        profile.write_text("Fixture")
+        cid = self.new("profile")
+        self.send(cid)
+        self.assertEqual(self.chat.call_args.args[1]["preferences"], "Fixture")
+        self.allow("read", "write", "organize")
+        with self.assertRaises(Rejected):
+            self.phone(op="create", token=token(), source="profile")
+        self.db.set_access(self.gen, ["profile"])
+        self.assertEqual(self.phone(op="list")["items"][0]["id"], cid)
+        self.db.set_access(self.gen, [])
+        self.assertEqual(self.phone(op="list", query="旅行")["items"], [])
+        with self.assertRaises(Rejected):
+            self.phone(op="read", id=cid)
+        self.store.request(dict(op="clear", confirm="personal"))
+        self.assertEqual(profile.read_text(), "Fixture")
+
+    def test_native_temporary_explicit_opt_out(self):
+        import desktop
+        with patch("desktop.profile") as profile, patch("desktop.Memory.load") as load, patch("desktop.emit"):
+            desktop.Session().handle(dict(action="ask", text="Test", scope="personal", personalContext=False))
+            profile.assert_not_called()
+            load.assert_not_called()
+            self.assertEqual(self.chat.call_args.args[1], {"question": "Test", "history": []})
+
     def test_long_chat(self):
         cid = self.new()
         with self.store.connect(True) as db:

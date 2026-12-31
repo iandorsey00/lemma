@@ -9,6 +9,7 @@ private struct RemoteState: Decodable {
   let revision: String?
   let access: [String]?
   let history: [String]?
+  let historySupported: Bool?
   let libraries: [String: [String]]?
 }
 
@@ -144,7 +145,15 @@ struct RemoteAccessSheet: View {
       if state?.paired == true {
         Form {
           permissions
-          historyPermissions
+          if state?.historySupported == true { historyPermissions }
+          else {
+            Text(tr("Saved chats require the 0.9 worker.", "已保存的对话需要 0.9 版网页服务。"))
+            if state?.history?.isEmpty == false {
+              Button(tr("Revoke saved chat access", "撤销对话权限")) {
+                request("history", fields: ["history": [String]()])
+              }
+            }
+          }
           libraries
         }.formStyle(.grouped).disabled(busy)
       } else if state?.upgrade == true {

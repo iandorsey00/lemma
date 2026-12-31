@@ -24,6 +24,9 @@ from identity import ACTIVE_IDENTITY
 ROOT = Path.home() / "Library/Application Support/Lemma/Remote"
 RIGHTS = ("read", "write", "organize", "delete", "export")
 PAGE = 32
+# JSON UTF-8 bytes, leaving room for system, evidence, question and output.
+HISTORY_BUDGET = {model.CHAT_MODEL: 6000, model.MODEL: 10000}
+SOURCE_BUDGET = 3000
 SCHEMA = 2
 SCHEMAS = {
     1: [
@@ -108,6 +111,12 @@ def snapshot(root, mode):
         return checksum(data), data
     require(mode in ("memories", "inferred"))
     return checksum(memory.Memory("personal").load()), None
+
+
+def title_for(question):
+    text = " ".join(question.split())
+    text = re.sub(r"https?://\S+|\S+@\S+|\d{5,}", "…", text, flags=re.I)
+    return text[:44]
 
 
 def recent(db, cid, budget=6000):
@@ -253,7 +262,7 @@ class Store:
         before, after = body.get("before", 2**63-1), body.get("after", 0)
         require(all(type(x) is int and 0 <= x < 2**63 for x in (before, after)))
         info = self.info(row)
-        info["unavailable"] = not self.allowed(row, {})
+        info["unavailable"] = not self.remote and not self.allowed(row, {})
         if body.get("known") == row["rev"]:
             return info
         rows = db.execute("""SELECT seq,id,question,answer,status,model,created,refs,superseded
@@ -279,7 +288,8 @@ class Store:
                 return self.listing(db, body)
             if op == "create":
                 mode = body.get("source", "")
-                require(type(mode) is str and (mode == "" or mode in self.sources))
+                if type(mode) is not str or (mode and mode not in self.sources):
+                    raise PermissionError
                 token = self.token(body)
                 previous = self.replay(db, token, body)
                 if previous:
@@ -294,8 +304,8 @@ class Store:
             if op == "clear":
                 require(body.get("confirm") == self.scope)
                 # Never delete invisible history via a restricted browser.
-                if self.remote and any(not self.allowed(r, cache) for cache in [{}]
-                                       for r in db.execute("SELECT * FROM chats")):
+                cache = {}
+                if self.remote and any(not self.allowed(r, cache) for r in db.execute("SELECT * FROM chats")):
                     raise PermissionError
                 db.execute("UPDATE requests SET digest=NULL")
                 db.execute("DELETE FROM chats")
@@ -303,7 +313,7 @@ class Store:
             row = self.lookup(db, cid)
             if op == "read":
                 self.interrupt_orphan(db, cid)
-                return self.read(db, self.lookup(db, cid), body)
+                return self.read(db, db.execute("SELECT * FROM chats WHERE id=?", (cid,)).fetchone(), body)
             if op == "stop":
                 result = db.execute("""UPDATE turns SET status='stopped' WHERE chat=? AND id=?
                                        AND status='generating'""", (cid, body.get("turn")))
@@ -382,13 +392,13 @@ class Store:
                     question = chat.ChatEndpoint.question(dict(action="chat", text=body.get("text")))
                 selected = model.CHAT_MODEL if self.remote else body.get("model", model.CHAT_MODEL)
                 require(selected in (model.CHAT_MODEL, model.MODEL))
-                history = recent(db, cid, 3000 if row["source"] else 6000 if selected == model.CHAT_MODEL else 10000)
+                history = recent(db, cid, SOURCE_BUDGET if row["source"] else HISTORY_BUDGET[selected])
                 now = time.time()
                 db.execute("INSERT INTO requests VALUES(?,?,?)", (token, checksum(body), cid))
                 db.execute("""INSERT INTO turns(chat,id,question,status,model,created,changed)
                              VALUES(?,?,?,'generating',?,?,?)""", (cid, token, question, selected, now, now))
                 if not last and not row["manual"]:
-                    db.execute("UPDATE chats SET title=? WHERE id=?", (" ".join(question.split())[:44], cid))
+                    db.execute("UPDATE chats SET title=? WHERE id=?", (title_for(question), cid))
                 self.bump(db, cid)
             args = (lock, row, token, question, history, selected)
             if background:
