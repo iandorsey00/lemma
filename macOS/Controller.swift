@@ -35,6 +35,7 @@ final class Controller: ObservableObject {
   @Published var folder: URL?
   @Published var recursive = false
   @Published var semantic = true
+  @Published var personalContext = false
   @Published var research = false
   @Published var messages: [Exchange] = []
   @Published var facts: [Fact] = []
@@ -172,6 +173,7 @@ final class Controller: ObservableObject {
     let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !busy, !question.isEmpty, question.utf8.count <= 1000 else { return }
     var body: [String: Any] = ["action": "ask", "model": model, "text": question]
+    body["personalContext"] = personalContext
     if research {
       guard let folder else {
         chooseFolder()
@@ -196,6 +198,7 @@ final class Controller: ObservableObject {
   func newChat() {
     guard !writing else { return }
     shutdown()
+    personalContext = false
     messages = []
     facts = []
     draft = ""

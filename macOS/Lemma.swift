@@ -89,10 +89,11 @@ struct Workspace: View {
       .appendingPathComponent(".config/local-intelligence/knowledge", isDirectory: true)
   }
 
+  @LocalState private var savedVisible = false
   @LocalState private var remoteVisible = false
   @LocalState private var deletingChat = false
   var sidebar: some View {
-    VStack(alignment: .leading, spacing: 18) {
+    VStack(alignment: .leading, spacing: 13) {
       HStack(spacing: 10) {
         if app.scope == "personal" { InstanceMark(size: 32) }
         Text(app.assistantName).font(.system(size: 23, weight: .semibold)).tracking(-0.8)
@@ -109,6 +110,11 @@ struct Workspace: View {
         Label(tr("New chat", "新对话"), systemImage: "square.and.pencil").frame(
           maxWidth: .infinity, alignment: .leading)
       }.keyboardShortcut("n").controlSize(.large)
+      Button { savedVisible = true } label: {
+        Label(tr("Saved chats", "已保存的对话"), systemImage: "bubble.left.and.bubble.right")
+      }.keyboardShortcut("f").buttonStyle(.plain)
+      Toggle(tr("Use memories and profile", "使用记忆和个人资料"), isOn: $app.personalContext)
+        .toggleStyle(.checkbox).font(.callout)
       if !app.messages.isEmpty || !app.draft.isEmpty {
         Button(role: .destructive) { deletingChat = true } label: {
           Label(tr("Delete chat", "删除对话"), systemImage: "trash")
@@ -214,6 +220,7 @@ struct Workspace: View {
 
   var composer: some View {
     VStack(alignment: .leading, spacing: 10) {
+      Text(tr("Temporary · Not saved", "临时对话 · 不保存")).font(.callout).foregroundStyle(.secondary)
       if let error = app.error {
         Text(verbatim: error).foregroundStyle(.red).font(.callout).textSelection(.enabled)
       }
@@ -276,7 +283,8 @@ struct Workspace: View {
 
   var body: some View {
     NavigationSplitView(columnVisibility: $columns) {
-      sidebar
+      ScrollView { sidebar }
+        .navigationSplitViewColumnWidth(min: 220, ideal: 248, max: 310)
     } detail: {
       VStack(spacing: 0) {
         if app.messages.isEmpty && wallpaper != nil && !app.research {
@@ -303,6 +311,9 @@ struct Workspace: View {
     }
     .navigationTitle(app.assistantName).frame(minWidth: 820, minHeight: 560)
     .sheet(isPresented: $app.memoryVisible) { MemoryView(app: app) }
+    .sheet(isPresented: $savedVisible) {
+      SavedChats(scope: app.scope, name: app.assistantName, model: app.model)
+    }
     .sheet(isPresented: $remoteVisible) { RemoteAccessSheet() }
     .sheet(isPresented: $updates.showing) { UpdateSheet(updates: updates) }
     .task {

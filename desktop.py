@@ -94,6 +94,13 @@ class Session:
         model = message.get("model", local_intelligence.CHAT_MODEL)
         if model not in (local_intelligence.CHAT_MODEL, local_intelligence.MODEL):
             raise ValueError("Choose an installed local model.")
+        # Older desktop clients keep their existing defaults. The current UI opts in explicitly.
+        context = message.get("personalContext", True)
+        if context != getattr(self, "context", None):
+            self.histories = {False: [], True: []}
+            self.context = context
+        if not context:
+            items = {}
         path = message.get("folder")
         docs = bool(path)
         if docs:
@@ -135,7 +142,7 @@ class Session:
                     )
             else:
                 payload = dict(question=q, history=history)
-                if scope == "personal":
+                if scope == "personal" and context:
                     prefs = profile()
                     if prefs:
                         payload["preferences"] = prefs
