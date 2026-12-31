@@ -229,6 +229,11 @@ class Account(unittest.TestCase):
         self.assertEqual(web.installed(self.data), "v0.7.3")
         self.assertEqual(web.read(web.STATE)["phase"], "restored")
 
+        self.db.revoke()
+        events = [json.loads(line) for line in (self.data / "release-events").read_text().splitlines()]
+        self.assertEqual([e["event"] for e in events], ["restored", "automatic-rollback", "browser-revoked"])
+        self.assertTrue(all(set(e) == {"time", "event", "version"} for e in events))
+
     def test_recovery_ignores_broken_candidate_version(self):
         self.queue()
         with patch.object(web, "prepare", self.candidate), patch.object(

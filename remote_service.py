@@ -201,6 +201,9 @@ def update_permission(limit):
         else:
             import secrets
             device["updates"] = dict(limit=limit, channel="stable", revision=secrets.token_hex(16))
+    if limit == "off":
+        from web_release import audit
+        audit(DB.root, "updates-revoked")
     print("Browser software update permission:", limit)
 
 

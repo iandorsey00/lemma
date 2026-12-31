@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 
 from chat_contract import CAPABILITIES, ChatEndpoint, context_answer
-from web_release import Offer
+from web_release import Offer, audit
 from remote_chat import Rejected, Handler, unique
 
 ROOT = Path(__file__).resolve().parent
@@ -81,6 +81,7 @@ class Registry:
                 raise Rejected(401)
             state.pop("browser", None)
             state.pop("invite", None)
+        audit(self.root, "browser-revoked")
 
     def set_access(self, generation, modes, *, expected_revision=None):
         """Local control only. Enrollment replaces the entire browser record."""
