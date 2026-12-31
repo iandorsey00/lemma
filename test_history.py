@@ -404,11 +404,19 @@ class Saved(unittest.TestCase):
     def test_history_permission_withdrawn_mid_answer(self):
         cid = self.new()
         self.allow("read", "write")
-        def revoke(*args):
-            self.allow()
+        started, resume = threading.Event(), threading.Event()
+        def delayed(*args):
+            started.set()
+            resume.wait(10)
             return "Must not be committed"
-        self.chat.side_effect = revoke
+        self.chat.side_effect = delayed
+        self.addCleanup(resume.set)
+        # Wait for both the send acknowledgment and entry into inference.
+        # Earlier revocation can correctly reject the acknowledgment itself.
         self.phone(op="send", token=token(), id=cid, rev=1, text="Sample")
+        self.assertTrue(started.wait(5))
+        self.allow()
+        resume.set()
         row = self.finish(cid)
         self.assertEqual(row["turns"][-1]["status"], "interrupted")
         self.assertNotIn("Must not", str(row))
