@@ -153,6 +153,18 @@ class Account(unittest.TestCase):
         self.assertEqual(web.installed(self.data), "v0.7.3")
         self.assertEqual(web.read(web.STATE)["phase"], "restored")
 
+    def test_recovery_ignores_broken_candidate_version(self):
+        self.queue()
+        with patch.object(web, "prepare", self.candidate), patch.object(
+            web, "wait_for_health", side_effect=KeyboardInterrupt
+        ), self.assertRaises(KeyboardInterrupt):
+            web.supervise()
+        (self.app / "VERSION").write_text("unreadable")
+        with patch.object(web, "wait_for_health", return_value=True):
+            web.supervise()
+        self.assertEqual(web.installed(self.data), "v0.7.3")
+        self.assertEqual(web.read(web.STATE)["phase"], "restored")
+
     def test_restart_after_exchange_and_manual_restore(self):
         self.queue()
         with patch.object(web, "prepare", self.candidate), patch.object(
