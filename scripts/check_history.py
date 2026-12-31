@@ -1,0 +1,108 @@
+"""Phone-sized Web Crypto client, actual paired routes and SQLite, no listener or model."""
+import secrets
+from pathlib import Path
+import sys
+import tempfile
+import time
+from unittest.mock import patch
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import history
+from remote_chat import Rejected
+from remote_settings import manage
+from trusted import Registry, Trusted
+
+ORIGIN = "https://fixture.invalid"
+
+
+def run(browser, locale, root):
+    page = browser.new_page(viewport={"width": 375, "height": 667}, is_mobile=True, has_touch=True)
+    errors, dropped = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("dialog", lambda dialog: dialog.accept())
+    registry = Registry(root)
+    session = Trusted("demo", ORIGIN, "Demo", None, registry)
+    desktop = history.Store(root, "personal")
+    china = locale == "zh-Hans"
+    assets = ROOT/"trusted_phone"
+
+    def handle(route):
+        request = route.request
+        assert request.url.startswith(ORIGIN+"/")
+        path = request.url[len(ORIGIN):]
+        if path == "/":
+            return route.fulfill(path=assets/locale/"index.html")
+        if path in ("/app.js", "/style.css"):
+            return route.fulfill(path=assets/path[1:])
+        if path == "/challenge":
+            return route.fulfill(json=session.challenge())
+        headers = request.headers
+        try:
+            reply = session.signed(path, request.post_data_buffer, headers["x-lemma-key"],
+                                   headers["x-lemma-signature"], headers["x-lemma-nonce"])
+            if path == "/history" and request.post_data_json["op"] == "send" and not dropped:
+                dropped.append(True)
+                return route.abort()
+            return route.fulfill(json=reply)
+        except Rejected as exc:
+            return route.fulfill(status=exc.status, json={})
+
+    def answer(*args):
+        history.model.ACTIVE_STREAM.get().write("Hello")
+        time.sleep(.15)
+        return "# Example\n**蓝色** <img src=x>\n```py\nprint(1)\n```\n|A|B|\n|-|-|\n|1|2|"
+
+    page.route("**/*", handle)
+    with patch("trusted.verify"), patch.object(history.model, "chat", side_effect=answer) as chat:
+        page.goto(ORIGIN)
+        page.fill("#code", registry.invite())
+        page.click("#pair button")
+        page.wait_for_selector("#chat")
+        assert page.is_hidden("#historyButton")
+        assert ("临时" if china else "Temporary") in page.inner_text("#titleBar")
+        page.fill("#question", "Example")
+        page.click("#chat button")
+        page.wait_for_selector("#log table")
+        assert not desktop.path.exists()
+        assert page.locator("#log img").count() == 0
+        state = manage(registry, {"action": "status"})
+        manage(registry, dict(action="history", revision=state["revision"], generation=state["generation"],
+                              history=list(history.RIGHTS)))
+        first = desktop.request(dict(op="create", token=secrets.token_hex(16)))
+        desktop.request(dict(op="send", token=secrets.token_hex(16), id=first["id"],
+                             rev=1, text="Example 旅行"))
+        page.reload()
+        page.click("#historyButton")
+        page.fill("#find", "蓝色")
+        page.wait_for_selector(".openChat")
+        assert page.evaluate("el('drawer').scrollWidth <= el('drawer').clientWidth")
+        page.click(".openChat")
+        page.wait_for_selector("#log pre")
+        assert not page.locator("#log img").count()
+        page.click("#log > button:first-child")
+        page.wait_for_function("!document.querySelector('#question').disabled")
+        page.fill("#question", "Continue")
+        page.click("#chat button")
+        page.wait_for_function("document.querySelectorAll('#log table').length===2")
+        assert dropped and chat.call_count == 3
+        rows = desktop.request(dict(op="read", id=first["id"]))["turns"]
+        assert len(rows) == 2 and rows[-1]["question"] == "Continue"
+        assert len(chat.call_args.args[1]["history"]) == 1
+        assert page.evaluate("document.documentElement.scrollWidth===375")
+        registry.revoke()
+        page.wait_for_selector("#pairing", timeout=10000)
+        assert page.inner_text("#log") == ""
+        assert not errors, errors
+    page.close()
+    print(locale or "en", "pair, temporary, search, continuation, disconnect and revoke passed")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as runtime:
+        browser = runtime.chromium.launch(executable_path=sys.argv[1])
+        for language in ("", "zh-Hans"):
+            with tempfile.TemporaryDirectory() as tmp:
+                run(browser, language, Path(tmp).resolve())
+        browser.close()

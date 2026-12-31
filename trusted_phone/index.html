@@ -9,7 +9,8 @@
 </head>
 <body>
 <img id="wall" alt="" hidden>
-<header><img id="logo" alt="" hidden><strong id="name">Private chat</strong><button id="end" hidden>Forget browser</button></header>
+<header><button id="historyButton" hidden aria-label="Saved chats">☰</button><img id="logo" alt="" hidden><strong id="name">Private chat</strong><button id="end" hidden>Forget browser</button></header>
+<section id="titleBar" hidden></section>
 <main>
 <section id="pairing" hidden>
 <h1>Pair with your Mac</h1>
@@ -23,12 +24,22 @@
 </main>
 <footer><div id="status" role="status">Checking this browser…</div>
 <label id="source" hidden>For this question <select id="mode"></select></label>
+<button id="stop" hidden>Stop</button>
 <form id="chat" hidden>
 <textarea id="question" rows="2" aria-label="Question" placeholder="Ask a question…" maxlength="1000" required></textarea>
 <button>Send</button></form>
 <nav id="tools" hidden><button id="clear">Delete chat</button><button id="update">Software updates</button></nav>
 <small id="note">Lemma · Private connection</small>
 </footer>
+<dialog id="drawer" aria-labelledby="drawerName">
+  <section class="top"><h2 id="drawerName">Saved chats</h2><button id="closeDrawer" aria-label="Close">×</button></section>
+  <section id="createRow"><select id="newSource" aria-label="Source for this conversation"></select><button id="newSaved">New saved chat</button></section>
+  <p>Saved on this Mac. All turns use the chosen source. Changes to its contents or access can hide the whole chat.</p>
+  <input type="search" id="find" maxlength="128" placeholder="Search titles and messages" aria-label="Search">
+  <label><input type="checkbox" id="archived"> Archived</label>
+  <section id="matches"></section>
+  <button id="deleteAll" class="quiet">Delete all Personal chats</button>
+</dialog>
 <dialog id="software" aria-labelledby="softwareTitle">
   <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate">×</button></div>
   <div id="progress" role="status"></div>

@@ -38,6 +38,7 @@ async function signed(path,data){
     'X-Lemma-Nonce':nonce,'X-Lemma-Signature':b64(sig)});
 }
 function reset(){
+  clearState();grants=[];
   if(el('software').open)el('software').close();
   ++view;
   el('source').hidden=true;
@@ -61,6 +62,8 @@ function invite(message){
   statusMessage(message);
 }
 function display(reply){
+  legacyPackage=!!reply.legacyPackage;
+  grants=reply.history||[];
   el('name').textContent=reply.name;
   el('tools').hidden=false;
   if(sessionStorage.getItem('lemma-result')){
@@ -92,9 +95,7 @@ function display(reply){
   }
   mode.value='';
   el('source').hidden=false;
-  el('note').textContent=mode.length>1
-    ?tr('Personal · Read only · Resets after each question','个人 · 只读 · 每次提问后重置')
-    :tr('Personal · Saved context off · Approve on Mac','个人 · 已关闭资料访问 · 请在 Mac 上授权');
+  controls();
   statusMessage('');
 }
 async function resume(){
@@ -127,42 +128,379 @@ el('pair').onsubmit=async e=>{
   }catch{statusMessage(tr('Pairing failed. Use regular Safari and check your Mac code.','配对失败。请使用 Safari 普通浏览窗口，并核对 Mac 上的配对码。'))}
   finally{button.disabled=false;el('code').value=''}
 };
-function append(text,type){
-  const item=document.createElement('div');
-  item.textContent=text;
-  item.className=type;
-  el('log').append(item);
-  item.scrollIntoView({block:'start'});
-}
-el('chat').onsubmit=async event=>{
-  event.preventDefault();
-  const q=el('question'), text=q.value.trim(), btn=event.target.querySelector('button');
-  if(!text||btn.disabled)return;
-  if(text.startsWith('/')||utf8.encode(text).length>1000){
-    statusMessage(tr('Use plain text up to 1,000 UTF-8 bytes. Commands are disabled.','请使用纯文本，最多 1000 个 UTF-8 字节。此处不支持命令。'));return;
-  }
-  const id=view;
-  const mode=el('mode'), source=mode.value;
-  append(mode.selectedOptions[0].text+'\n'+text,'user');
-  mode.value='';
-  q.value='';btn.disabled=true;
-  statusMessage(tr('Thinking on your Mac…','正在 Mac 上思考…'));
-  try{
-    const reply=source ? await signed('/context',{mode:source,text})
-                       : await signed('/chat',{action:'chat',text});
-    if(view===id){append([reply.answer,...(reply.sources||[])].join('\n'),'answer');statusMessage('')}
-  }catch(e){
-    if(id!==view)return;
-    if(e.message==='401')invite(tr('Access ended. Reload or pair again.','连接已结束。请刷新页面或重新配对。'));
-    else if(e.message==='403'){
-      mode.length=1;
-      el('note').textContent=tr('Reload to refresh permissions','重新加载以刷新权限');
-      statusMessage(tr('Access denied. Check permissions on your Mac.','访问被拒绝，请检查 Mac 上的权限。'));
-      if(!q.value)q.value=text;
-    }
-    else{statusMessage(tr('No answer. Check your connection and Ollama.','没有收到回复。请检查网络连接和 Ollama。'));if(!q.value)q.value=text}
-  }finally{btn.disabled=false}
+// Saved data stays in this page's memory. The Mac owns order, status and permissions.
+const uid=()=>crypto.randomUUID();
+const main=document.querySelector('main');
+const sendButton=el('chat').querySelector('button');
+const dateLabel=t=>new Date(t*1000).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'});
+const allowed=right=>grants.includes(right);
+const strings={
+  generating:tr('Generating…','生成中…'),completed:tr('Completed','已完成'),
+  failed:tr('Failed · Check Ollama','失败 · 请检查 Ollama'),stopped:tr('Stopped','已停止'),
+  interrupted:tr('Interrupted','已中断')
 };
+const sources={
+  '':tr('No sources','不读取资料'),profile:tr('Profile','个人资料'),documents:tr('Documents','文档'),
+  notes:tr('Reference notes','参考笔记'),memories:tr('Confirmed memories','已确认的记忆'),
+  inferred:tr('Unconfirmed inferences','未经确认的推测')
+};
+let legacyPackage=false, grants=[], selected=null, timeline=[], page=0, timer, liveKey=null, submitting=false;
+let listTimer, listSerial=0, archive=false, target=null, previous=false, syncSerial=0;
+function node(tag,text,container,style){
+  const item=document.createElement(tag);
+  if(text!==undefined)item.textContent=text;
+  if(style)item.className=style;
+  container.append(item);
+  return item;
+}
+function button(where,label,fn,style){
+  const b=node('button',label,where,style);
+  b.type='button';
+  b.onclick=fn;
+  return b;
+}
+function copyButton(parent,text,label=tr('Copy','复制')){
+  button(parent,label,async()=>{
+    try{await navigator.clipboard.writeText(text);statusMessage(tr('Copied','已复制'))}
+    catch{statusMessage(tr('Select text to copy','请选择文字进行复制'))}
+  },'quiet');
+}
+// Only construct text nodes and allow-listed elements. No generated HTML or media.
+function inline(parent,text){
+  const pattern=/(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
+  for(const part of text.split(pattern)){
+    const link=part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if(link){
+      const a=node('a',link[1],parent);
+      a.href=link[2];a.rel='noreferrer noopener';a.target='_blank';
+    }else if(part.startsWith('`')&&part.endsWith('`')&&part.length>1)node('code',part.slice(1,-1),parent);
+    else if(part.startsWith('**')&&part.endsWith('**')&&part.length>4)node('b',part.slice(2,-2),parent);
+    else if(part.startsWith('*')&&part.endsWith('*')&&part.length>2)node('i',part.slice(1,-1),parent);
+    else parent.append(document.createTextNode(part));
+  }
+}
+function format(parent,text){
+  text.split('```').forEach((part,n)=>{
+    if(n%2){
+      const code=part.replace(/^[^\n]*\n/,'');
+      const pre=node('pre',undefined,parent);
+      node('code',code,pre);
+      copyButton(parent,code,tr('Copy code','复制代码'));
+      return;
+    }
+    let group;
+    for(const line of part.split('\n')){
+      if(/^\|.*\|\s*$/.test(line)){
+        if(/^[| :\-]+$/.test(line))continue;
+        if(group?.tagName!=='TABLE')group=node('table',undefined,node('section',undefined,parent,'tableScroll'));
+        const row=node('tr',undefined,group);
+        for(const cell of line.trim().slice(1,-1).split('|'))inline(node('td',undefined,row),cell.trim());
+        continue;
+      }
+      const list=line.match(/^\s*([-*]|\d+\.)\s+(.+)/);
+      if(list){
+        const tag=list[1].endsWith('.')?'OL':'UL';
+        if(group?.tagName!==tag)group=node(tag,undefined,parent);
+        inline(node('li',undefined,group),list[2]);
+        continue;
+      }
+      group=null;
+      const tag=/^#{1,6} /.test(line)?'h3':line.startsWith('> ')?'blockquote':'p';
+      if(line)inline(node(tag,undefined,parent),line.replace(/^(#{1,6}|>) /,''));
+    }
+  });
+}
+function clearState(){
+  clearTimeout(timer);clearTimeout(listTimer);
+  ++listSerial;++syncSerial;
+  if(el('drawer').open)el('drawer').close();
+  selected=null;timeline=[];submitting=false;liveKey=null;previous=false;target=null;
+  el('matches').replaceChildren();
+  el('find').value='';
+  el('stop').hidden=el('historyButton').hidden=el('titleBar').hidden=true;
+  el('titleBar').replaceChildren();
+  sendButton.disabled=false;
+  el('question').disabled=false;
+}
+function controls(){
+  const active=timeline.at(-1);
+  const running=active?.status==='generating'||liveKey!==null;
+  el('historyButton').hidden=!allowed('read');
+  el('stop').hidden=legacyPackage||!running||!!(selected&&!allowed('write'));
+  el('source').hidden=!!selected;
+  el('titleBar').hidden=false;
+  el('titleBar').replaceChildren();
+  node('span',selected?tr('Saved · ','已保存 · ')+(selected.title||tr('New chat','新对话')):
+      tr('Temporary · Not saved','临时对话 · 不保存'),el('titleBar'));
+  if(selected){
+    button(el('titleBar'),tr('Temporary','临时对话'),temporary,'quiet');
+    el('note').textContent=tr('Personal · Saved on Mac · ','个人 · 保存在 Mac 上 · ')+sources[selected.source];
+  }else el('note').textContent=tr('Each question stands alone · Sources reset after sending','每次提问相互独立 · 发送后重置资料');
+  if(legacyPackage)el('note').textContent=tr('Legacy package · Update from Mac to enable saved chats','旧安装包 · 请从 Mac 更新以启用已保存的对话');
+  el('clear').hidden=!!selected;
+  el('question').disabled=!!(selected&&(!allowed('write')||target));
+  sendButton.disabled=el('question').disabled||running||submitting;
+}
+function temporary(){
+  if(liveKey)signed('/live',{op:'stop',token:liveKey}).catch(()=>{});
+  ++view;
+  clearState();
+  el('log').replaceChildren();
+  el('question').value='';
+  el('mode').value='';
+  controls();
+  statusMessage('');
+}
+function errorMessage(e){
+  if(e.message==='401')return invite(tr('Pair again on your Mac.','请在 Mac 上重新配对。'));
+  if(e.message==='403'){
+    temporary();
+    grants=[];
+    controls();
+    el('mode').length=1;
+    statusMessage(tr('Chat unavailable or access changed. Reload to refresh.','对话不可用或权限已更改。请刷新。'));
+    return;
+  }
+  statusMessage(e.message==='409'?tr('Update required to read this history.','请更新后读取历史记录。'):
+    e.message==='429'?tr('Model busy. Try again soon.','模型正忙，请稍后重试。'):
+    tr('Request unconfirmed. Check the latest messages before retrying.','请求未确认。请检查最新消息后重试。'));
+}
+function renderAnswer(container,turn){
+  container.replaceChildren();
+  if(turn.status==='generating')node('span',turn.answer,container);
+  else format(container,turn.answer);
+  for(const citation of turn.refs||[])node('small',citation,container,'citation');
+  const bar=node('section',undefined,container,'replyBar');
+  node('small',turn.superseded?tr('Earlier answer','先前的回答'):strings[turn.status],bar);
+  if(turn.answer)copyButton(bar,turn.answer);
+}
+function renderTimeline(initial=false){
+  const log=el('log'), stick=main.scrollHeight-main.scrollTop-main.clientHeight<75;
+  const top=main.scrollTop;
+  log.replaceChildren();
+  if(target)button(log,tr('Back to latest','回到最新消息'),()=>openChat(selected),'quiet');
+  if(previous)button(log,tr('Earlier messages','更早消息'),()=>syncChat(true),'quiet');
+  for(const turn of timeline){
+    const article=node('article',undefined,log);
+    article.id='turn-'+turn.seq;
+    node('small',dateLabel(turn.created),article);
+    node('div',turn.question,article,'user');
+    renderAnswer(node('div',undefined,article,'reply'),turn);
+  }
+  if(timeline.length&&timeline.at(-1).status!=='generating'&&allowed('write')&&!target)
+    button(log,tr('Retry / regenerate','重试 / 重新生成'),()=>submitSaved(true),'quiet');
+  controls();
+  if(initial&&target)el('turn-'+target)?.scrollIntoView({block:'start'});
+  else main.scrollTop=initial||stick?main.scrollHeight:top;
+}
+function schedule(delay=3400){
+  clearTimeout(timer);
+  if(selected&&!document.hidden)timer=setTimeout(()=>syncChat(),delay);
+}
+async function syncChat(older=false,initial=false){
+  if(!selected)return;
+  const serial=++syncSerial;
+  clearTimeout(timer);
+  const args={op:'read',id:selected.id};
+  if(older)args.before=timeline[0].seq;
+  else if(target)args.before=target+1;
+  else if(timeline.length&&!initial)args.after=timeline.at(-1).seq;
+  if(!older&&!initial&&timeline.length)args.known=selected.rev;
+  try{
+    const result=await signed('/history',args);
+    if(serial!==syncSerial)return;
+    if(result.turns){
+      if(older){
+        const anchor=el('turn-'+timeline[0].seq), oldY=anchor.getBoundingClientRect().top;
+        timeline=[...result.turns,...timeline];previous=result.more;
+        renderTimeline();
+        main.scrollTop+=el(anchor.id).getBoundingClientRect().top-oldY;
+      }else{
+        if(initial||target||result.more||!timeline.length){
+          timeline=result.turns;previous=result.more;
+        }else if(result.turns.length){
+          timeline=timeline.filter(t=>t.seq<result.turns[0].seq).concat(result.turns);
+        }
+        selected=result;
+        renderTimeline(initial);
+      }
+    }
+    const running=timeline.at(-1)?.status==='generating';
+    statusMessage(running?strings.generating:tr('Connected to Mac','已连接 Mac'));
+    schedule(running?650:3400);
+  }catch(e){
+    if(serial!==syncSerial)return;
+    if(['401','403','409'].includes(e.message))return errorMessage(e);
+    statusMessage(tr('Reconnecting to Mac…','正在重新连接 Mac…'));
+    schedule();
+  }
+}
+async function openChat(item){
+  temporary();
+  selected=item;
+  target=item.match||null;
+  controls();
+  await syncChat(false,true);
+}
+async function submitSaved(retry){
+  if(submitting||!selected||target||!allowed('write'))return;
+  const id=view, text=el('question').value.trim();
+  submitting=true;controls();
+  const data={op:retry?'retry':'send',id:selected.id,rev:selected.rev,token:uid()};
+  if(!retry)data.text=text;
+  try{
+    await signed('/history',data);
+    if(view===id&&!retry&&el('question').value.trim()===text)el('question').value='';
+  }catch(e){if(view===id)errorMessage(e)}
+  finally{
+    if(view===id){submitting=false;controls();await syncChat()}
+  }
+}
+async function manage(item,op){
+  const id=view;
+  const data={op,id:item.id,rev:item.rev};
+  if(op==='rename'){
+    data.title=prompt(tr('Conversation title','对话标题'),item.title);
+    if(!data.title)return;
+  }
+  if(op==='delete'||op==='clear'){
+    if(!confirm(op==='clear'?tr('Delete ALL saved Personal chats including archived chats? Memories stay.','删除全部个人对话（包括归档）？记忆将保留。'):
+      tr('Delete this chat on all devices? Memories stay.','在所有设备上删除此对话？记忆将保留。')+'\n'+item.title))return;
+    data.confirm=op==='clear'?'personal':item.id;
+  }
+  if(op==='create'){
+    data.token=uid();
+    data.source=el('newSource').value;
+  }
+  try{
+    const result=await signed('/history',data);
+    if(id!==view)return;
+    if(op==='create')return openChat(result);
+    if(op==='export'){
+      const url=URL.createObjectURL(new Blob([result.text],{type:'text/plain;charset=utf-8'}));
+      const link=document.createElement('a');
+      link.download='Conversation.txt';link.href=url;link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),10000);
+    }
+    if(op==='clear'||(op==='delete'&&selected?.id===item.id))return temporary();
+    await listChats();
+  }catch(e){
+    if(view===id){
+      el('drawer').close();
+      errorMessage(e);
+    }
+  }
+}
+async function listChats(){
+  const serial=++listSerial;
+  clearTimeout(listTimer);
+  try{
+    const reply=await signed('/history',{op:'list',query:el('find').value,archived:archive,offset:page*32});
+    if(serial!==listSerial||!el('drawer').open)return;
+    const list=el('matches');
+    list.replaceChildren();
+    if(!reply.items.length)node('p',tr('No conversations','暂无对话'),list);
+    for(const item of reply.items){
+      const card=node('article',undefined,list);
+      const open=button(card,(item.pinned?'★ ':'')+(item.title||tr('New chat','新对话')),()=>openChat(item),'openChat');
+      if(item.preview)node('small',item.preview,open);
+      node('small',dateLabel(item.updated)+' · '+sources[item.source],open);
+      const menu=node('details',undefined,card);
+      node('summary',tr('Manage','管理'),menu);
+      const action=(label,op)=>button(menu,label,()=>manage(item,op),'quiet');
+      if(allowed('organize')){
+        action(tr('Rename','重命名'),'rename');
+        action(item.pinned?tr('Unpin','取消置顶'):tr('Pin','置顶'),'pin');
+        action(item.archived?tr('Unarchive','取消归档'):tr('Archive','归档'),'archive');
+      }
+      if(allowed('export'))action(tr('Export','导出'),'export');
+      if(allowed('delete'))action(tr('Delete','删除'),'delete');
+      menu.hidden=menu.children.length===1;
+    }
+    if(page)button(list,tr('Back','上一页'),()=>{page--;listChats()},'quiet');
+    if(reply.more)button(list,tr('More','下一页'),()=>{page++;listChats()},'quiet');
+    listTimer=setTimeout(()=>{if(!list.querySelector('details[open]'))listChats();else scheduleList()},5500);
+  }catch(e){
+    if(serial===listSerial){el('drawer').close();errorMessage(e)}
+  }
+}
+function scheduleList(){
+  clearTimeout(listTimer);
+  listTimer=setTimeout(listChats,5500);
+}
+el('historyButton').onclick=()=>{
+  page=0;archive=false;
+  el('archived').checked=false;
+  el('createRow').hidden=!allowed('write');
+  el('deleteAll').hidden=!allowed('delete');
+  el('newSource').replaceChildren();
+  for(const option of el('mode').options)el('newSource').add(new Option(sources[option.value],option.value));
+  el('drawer').showModal();listChats();
+};
+el('drawer').onclose=()=>{clearTimeout(listTimer);++listSerial;el('matches').replaceChildren();el('find').value=''};
+el('closeDrawer').onclick=()=>el('drawer').close();
+el('newSaved').onclick=()=>manage({},'create');
+el('deleteAll').onclick=()=>manage({},'clear');
+el('archived').onchange=e=>{archive=e.target.checked;page=0;listChats()};
+el('find').oninput=()=>{el('matches').replaceChildren();page=0;clearTimeout(listTimer);++listSerial;listTimer=setTimeout(listChats,250)};
+el('stop').onclick=async()=>{
+  try{
+    if(liveKey)await signed('/live',{op:'stop',token:liveKey});
+    else if(selected&&timeline.length){
+      await signed('/history',{op:'stop',id:selected.id,turn:timeline.at(-1).id});
+      await syncChat();
+    }
+  }catch(e){errorMessage(e)}
+};
+async function temporaryQuestion(text,source){
+  const id=view, key=uid();
+  liveKey=key;controls();
+  const log=el('log');
+  node('div',text,log,'user');
+  const reply=node('div',undefined,log,'reply');
+  el('question').value='';
+  el('mode').value='';
+  statusMessage(strings.generating);
+  let data={op:'start',token:key,text,source};
+  try{
+    for(;;){
+      let result;
+      if(legacyPackage){
+        result=source?await signed('/context',{mode:source,text}):await signed('/chat',{action:'chat',text});
+        result.status='completed';result.refs=result.sources;
+      }else result=await signed('/live',data);
+      if(id!==view)return;
+      const stick=data.op==='start'||main.scrollHeight-main.scrollTop-main.clientHeight<75;
+      renderAnswer(reply,result);
+      if(stick)main.scrollTop=main.scrollHeight;
+      if(result.status!=='generating'){
+        statusMessage(strings[result.status]);
+        button(reply,tr('Retry / regenerate','重试 / 重新生成'),()=>{
+          if(!liveKey)temporaryQuestion(text,source)
+        },'quiet');
+        break;
+      }
+      data={op:'poll',token:key};
+      await new Promise(resolve=>setTimeout(resolve,600));
+      if(id!==view)return;
+    }
+  }catch(e){if(id===view)errorMessage(e)}
+  finally{if(id===view){liveKey=null;controls()}}
+}
+el('chat').onsubmit=event=>{
+  event.preventDefault();
+  const text=el('question').value.trim();
+  if(!text||sendButton.disabled)return;
+  if(text.startsWith('/')||utf8.encode(text).length>1000){
+    statusMessage(tr('Use plain text up to 1,000 UTF-8 bytes.','请使用最多 1000 个 UTF-8 字节的纯文本。'));return;
+  }
+  if(selected)submitSaved(false);
+  else temporaryQuestion(text,el('mode').value);
+};
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){clearTimeout(timer);el('drawer').close()}
+  else if(selected)syncChat();
+});
 el('end').onclick=async()=>{
   if(!confirm(tr('Revoke this browser? You’ll need another code from the Mac.','要取消此浏览器的配对吗？再次连接时需要在 Mac 上获取新的配对码。')))return;
   reset();
@@ -179,11 +517,7 @@ window.addEventListener('pageshow',resume);
 el('clear').onclick=()=>{
   if(!confirm(tr('Delete the messages and draft in this tab? Pairing stays active.',
                  '删除本页的对话和草稿？配对将保留。')))return;
-  ++view;
-  el('log').replaceChildren();
-  el('mode').value='';
-  el('question').value='';
-  statusMessage('');
+  temporary();
 };
 // Software controls never share chat state or store installation offers on disk.
 const panel=el('software');

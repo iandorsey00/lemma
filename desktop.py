@@ -72,7 +72,8 @@ class Session:
                 store.run(
                     "/" + action, key + " " + text if action == "correct" else key
                 )
-        snapshot = store.load()
+        snapshot = (store.load() if action != "ask" or message.get("personalContext", True)
+                    else {"revision": None, "items": {}})
         if self.revision != snapshot["revision"]:
             self.histories = {False: [], True: []}
             self.revision = snapshot["revision"]

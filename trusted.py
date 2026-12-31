@@ -156,6 +156,8 @@ class Trusted:
 
     def welcome(self):
         result = {"name":self.name}
+        if not (ROOT / "history.py").is_file():
+            result["legacyPackage"] = True
         if self.logo:
             result["logo"] = base64.b64encode(self.logo).decode("ascii")
         # Only an authenticated browser gets this fixed, private UI asset.
@@ -240,7 +242,7 @@ class Trusted:
             if modes:
                 result["access"] = modes
             rights = self.registry.history_grant(generation)[0]
-            if rights:
+            if rights and not result.get("legacyPackage"):
                 result["history"] = rights
             return result
         if not self.busy.acquire(False):

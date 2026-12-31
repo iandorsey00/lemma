@@ -49,3 +49,35 @@ body.themed{--blue:#a62c61;--ink:#492038;--sub:#6a3953;--soft:#fff7fb;--bg:#fce3
 #actions{display:grid;gap:8px;margin-top:16px}
 #changes{color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 #review h3{margin:16px 0 6px}
+body{height:100vh;height:100dvh}
+main{min-height:0;overscroll-behavior:contain}
+#historyButton,#closeDrawer,.quiet{background:transparent;color:var(--ink);font-size:15px;min-height:44px;padding:8px}
+#historyButton,#closeDrawer{font-size:22px;min-width:44px}
+#titleBar,.replyBar,#createRow,#drawer .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#titleBar{color:var(--sub);font-size:14px;min-height:35px;position:relative;background:var(--bg)}
+#titleBar span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#titleBar button{flex-shrink:0}
+#drawer{width:min(94vw,420px);height:95dvh;max-height:95dvh;margin:auto auto auto 0;background:var(--bg);color:var(--ink);border:none;border-radius:0 22px 22px 0;padding:16px;overscroll-behavior:contain}
+#drawer::backdrop{background:#1116}
+#drawer h2{font-size:22px}
+#drawer select{min-width:0;max-width:48%;background:var(--soft);color:var(--ink);font:inherit;border:none;padding:12px 6px;border-radius:12px}
+#drawer label{display:block;padding:12px 0}
+#find{font-size:16px;text-align:left;letter-spacing:0;width:100%}
+#matches article{border-top:1px solid var(--soft);padding:6px 0}
+#matches small,#log small{text-align:left;overflow-wrap:anywhere}
+.openChat{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);padding:10px 0;overflow-wrap:anywhere}
+summary{font-size:14px;color:var(--sub);padding:10px 0;cursor:pointer}
+#deleteAll{margin-top:15px;color:#c44}
+#stop{float:right;padding:8px 14px;min-height:44px;margin-left:8px}
+#log .reply{max-width:100%;min-width:0;white-space:normal}
+.reply p,.reply li,.reply blockquote{white-space:pre-wrap;color:inherit;font:inherit;margin:8px 0}
+.reply blockquote{border-left:3px solid var(--sub);padding-left:12px}
+.reply span{white-space:pre-wrap}
+.reply a{color:inherit;text-decoration:underline}
+.reply pre,.tableScroll{overflow:auto;max-width:100%;white-space:pre}
+.reply pre{background:var(--soft);border-radius:12px;padding:12px}
+.reply td{padding:6px;border:1px solid var(--sub)}
+.reply table{border-collapse:collapse}
+.replyBar{border-bottom:1px solid var(--soft)}
+.themed #log .reply{width:100%;padding:12px}
+@media(max-height:520px){header{padding:3px 0}#note{display:none}textarea{height:48px}footer{padding-bottom:0}#tools button{padding:4px}}

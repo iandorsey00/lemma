@@ -26,7 +26,16 @@ import WebKit
       signed = async path => path === '/updates' ? {...sample,phase:'awaiting',
         release:{version:'v0.8.0-rc.1',commit:'1234567890',date:'2026-01-01',
           en:'Preview <img>',zh:'预览 <img>'},confirmation:{action:'install'}} : sample;
-      display({name:'Demo'});
+      display({name:'Demo',history:['read','write']});
+      const cn = document.documentElement.lang === 'zh-Hans';
+      if (el('historyButton').hidden || !el('titleBar').textContent.includes(cn?'临时':'Temporary')) return false;
+      selected={id:'sample',title:'旅行',rev:2,source:''};
+      timeline=[{id:'turn',seq:1,question:'Hello',status:'completed',answer:'**蓝色** <img src=x>',created:123}];
+      renderTimeline(true);
+      const saved = el('titleBar').textContent.includes(cn?'已保存':'Saved')
+        && el('log').querySelector('b')?.textContent==='蓝色' && !el('log').querySelector('img');
+      temporary();
+      if (!saved || el('log').children.length) return false;
       panel.showModal();
       await software('/updates');
       const expected = document.documentElement.lang === 'zh-Hans' ? '预览' : 'Preview';
