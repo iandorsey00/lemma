@@ -224,6 +224,41 @@ class Saved(unittest.TestCase):
         self.assertFalse(self.store.path.exists())
         self.assertEqual(self.chat.call_args.args[1]["history"], [])
 
+        self.assertEqual(self.phone("/live", op="clear", token=key), {"cleared": True})
+        with self.assertRaises(Rejected):
+            self.phone("/live", op="poll", token=key)
+        self.assertIsNone(self.worker.live.job)
+        self.assertFalse(self.store.path.exists())
+
+    def test_revoked_sources_hide_all_history_surfaces(self):
+        docs = self.root/"Documents"
+        docs.mkdir(mode=0o700)
+        file = docs/"garden.md"
+        file.touch(mode=0o600)
+        file.write_text("Garden plan")
+        self.allow(*history.RIGHTS)
+        for mode in ("documents", "memories", "inferred"):
+            item = {"text": "Garden plan", "source": "inferred" if mode == "inferred" else "confirmed"}
+            with self.subTest(mode=mode), patch("memory.Memory.load", return_value={"items": {"1": item}}):
+                self.db.set_access(self.gen, [mode])
+                cid = self.new(mode)
+                self.send(cid, "garden.md" if mode == "documents" else "Garden")
+                self.send(cid, "Continue")
+                rev = self.read(cid)["rev"]
+                self.phone(op="rename", id=cid, rev=rev, title="Private garden")
+                row = self.phone(op="read", id=cid)
+                self.assertEqual(row["turns"][-1]["status"], "completed")
+                self.assertIn("Continue", self.phone(op="export", id=cid, rev=row["rev"])["text"])
+                self.db.set_access(self.gen, [])
+                for query in ("", "Private", "Continue", "第二天"):
+                    self.assertEqual(self.phone(op="list", query=query)["items"], [])
+                calls = self.chat.call_count
+                for op in ("read", "summary", "export", "retry", "send", "rename", "pin"):
+                    with self.assertRaises(Rejected):
+                        self.phone(op=op, id=cid, rev=row["rev"], text="Continue", token=token())
+                self.assertEqual(calls, self.chat.call_count)
+                self.store.request(dict(op="clear", confirm="personal"))
+
     def test_real_native_pipe_and_web_package(self):
         import subprocess
         import sys

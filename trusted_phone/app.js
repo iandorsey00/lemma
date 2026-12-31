@@ -144,7 +144,7 @@ const sources={
   notes:tr('Reference notes','参考笔记'),memories:tr('Confirmed memories','已确认的记忆'),
   inferred:tr('Unconfirmed inferences','未经确认的推测')
 };
-let pendingSend=null, legacyPackage=false, grants=[], selected=null, timeline=[], page=0, timer, liveKey=null, submitting=false;
+let lastTemporary=null, pendingSend=null, legacyPackage=false, grants=[], selected=null, timeline=[], page=0, timer, liveKey=null, submitting=false;
 let listTimer, listSerial=0, archive=false, target=null, previous=false, syncSerial=0;
 function node(tag,text,container,style){
   const item=document.createElement(tag);
@@ -214,7 +214,7 @@ function clearState(){
   clearTimeout(timer);clearTimeout(listTimer);
   ++listSerial;++syncSerial;
   if(el('drawer').open)el('drawer').close();
-  pendingSend=null;selected=null;timeline=[];submitting=false;liveKey=null;previous=false;target=null;
+  lastTemporary=null;pendingSend=null;selected=null;timeline=[];submitting=false;liveKey=null;previous=false;target=null;
   el('matches').replaceChildren();
   el('find').value='';
   el('stop').hidden=el('historyButton').hidden=el('titleBar').hidden=true;
@@ -242,7 +242,7 @@ function controls(){
   sendButton.disabled=el('question').disabled||running||submitting;
 }
 function temporary(){
-  if(liveKey)signed('/live',{op:'stop',token:liveKey}).catch(()=>{});
+  if(lastTemporary)signed('/live',{op:'clear',token:lastTemporary}).catch(()=>{});
   ++view;
   clearState();
   el('log').replaceChildren();
@@ -469,6 +469,7 @@ el('stop').onclick=async()=>{
 };
 async function temporaryQuestion(text,source){
   const id=view, key=uid();
+  if(!legacyPackage)lastTemporary=key;
   liveKey=key;controls();
   const log=el('log');
   node('div',text,log,'user');

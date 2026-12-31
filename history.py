@@ -488,6 +488,9 @@ class Temporary:
             job = self.job
             if not job or job["key"] != key:
                 raise PermissionError
+            if op == "clear":
+                self.job = None
+                return {"cleared": True}
             if op == "stop":
                 job["status"] = "stopped"
             require(op in ("start", "poll", "stop"))
