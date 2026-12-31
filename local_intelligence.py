@@ -124,6 +124,28 @@ def request(endpoint, body):
             json.dumps(body),
             {"Content-Type": "application/json"},
         )
+        stream = ACTIVE_STREAM.get()
+        if endpoint == "chat" and getattr(stream, "cancelled", None) and getattr(conn, "sock", None):
+            # Wake even a blocked first-token read when a different client stops this turn.
+            import socket
+            import threading
+            done, sock = threading.Event(), conn.sock
+
+            def monitor():
+                while not done.wait(.4):
+                    if stream.cancelled():
+                        with contextlib.suppress(OSError):
+                            sock.shutdown(socket.SHUT_RDWR)
+                        return
+
+            threading.Thread(target=monitor, daemon=True).start()
+            try:
+                response = conn.getresponse()
+                if response.status != 200:
+                    raise ValueError("Local inference unavailable")
+                return stream.read(response)
+            finally:
+                done.set()
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError(
@@ -229,6 +251,9 @@ class Stream:
 
     def read(self, response):
         parts = []
+        # Ollama normally separates thinking. Suppress inline reasoning tags too,
+        # including tags split between streaming records.
+        pending, hidden = "", False
         for line in response:
             if not line.strip():
                 continue
@@ -241,9 +266,22 @@ class Stream:
             ):
                 raise ValueError("Invalid chat response.")
             chunk = message.get("content", "")
-            if chunk:
-                parts.append(chunk)
-                self.write(chunk)
+            pending += chunk
+            while pending:
+                marker = "</think>" if hidden else "<think>"
+                index = pending.lower().find(marker)
+                if index >= 0:
+                    piece, pending = pending[:index], pending[index+len(marker):]
+                else:
+                    hold = next((i for i in range(min(len(marker)-1, len(pending)), 0, -1)
+                                 if marker.startswith(pending[-i:].lower())), 0)
+                    piece, pending = pending[:len(pending)-hold], pending[len(pending)-hold:]
+                if piece and not hidden:
+                    parts.append(piece)
+                    self.write(piece)
+                if index < 0:
+                    break
+                hidden = not hidden
             if event.get("done") is True:
                 self.write("", final=True)
                 self.end = time.perf_counter()

@@ -1,10 +1,7 @@
 {
-  "version": "v0.8.0-rc.1",
-  "components": [
-    "web",
-    "worker"
-  ],
+  "version": "v0.9.0-rc.1",
+  "components": ["web", "worker"],
   "schema": 1,
-  "en": "Adds optional read-only Personal sources in mobile chat. The Mac permission panel ships separately with the desktop app. Temporary chat stays the default.",
-  "zh": "手机聊天新增可选的个人只读资料。Mac 权限面板随桌面应用单独提供。默认仍为临时聊天。"
+  "en": "Opt-in Personal conversation history and streaming. Requires 0.9 Mac controls or local authorization. Older workers ignore the separate history database.",
+  "zh": "可选的个人对话记录与流式回复。需使用 0.9 版 Mac 控件或本地授权。旧服务不会读取独立的历史数据库。"
 }

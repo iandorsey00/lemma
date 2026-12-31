@@ -34,7 +34,7 @@ struct MemoryView: View {
         Button(tr("Done", "完成")) { app.memoryVisible = false }.keyboardShortcut(.cancelAction)
       }
       Text(
-        tr("Editing marks a memory as user saved and keeps its topic filter. Changes reset recent context.", "编辑后，记忆将标记为手动保存，并保留主题筛选条件。修改会重置最近的对话上下文。")
+        tr("Editing marks a memory as user saved and keeps its topic filter. Changes reset recent context. Delete related messages separately in Saved chats.", "编辑后，记忆将标记为手动保存，并保留主题筛选条件。修改会重置最近的上下文。请在已保存的对话中单独删除相关记录。")
       )
       .foregroundStyle(.secondary)
       List(app.facts) { fact in

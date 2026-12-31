@@ -9,7 +9,8 @@
 </head>
 <body>
 <img id="wall" alt="" hidden>
-<header><img id="logo" alt="" hidden><strong id="name">私人聊天</strong><button id="end" hidden>取消配对</button></header>
+<header><button id="historyButton" hidden aria-label="已保存的对话">☰</button><img id="logo" alt="" hidden><strong id="name">私人聊天</strong><button id="end" hidden>取消配对</button></header>
+<section id="titleBar" hidden></section>
 <main>
 <section id="pairing" hidden>
 <h1>与 Mac 配对</h1>
@@ -23,12 +24,22 @@
 </main>
 <footer><div id="status" role="status">正在验证浏览器…</div>
 <label id="source" hidden>本次提问 <select id="mode"></select></label>
+<button id="stop" hidden>停止</button>
 <form id="chat" hidden>
 <textarea id="question" rows="2" aria-label="问题" placeholder="想聊点什么？" maxlength="1000" required></textarea>
 <button>发送</button></form>
 <nav id="tools" hidden><button id="clear">删除对话</button><button id="update">软件更新</button></nav>
 <small id="note">Lemma · 私密连接</small>
 </footer>
+<dialog id="drawer" aria-labelledby="drawerName">
+  <section class="top"><h2 id="drawerName">已保存的对话</h2><button id="closeDrawer" aria-label="关闭">×</button></section>
+  <section id="createRow"><select id="newSource" aria-label="本次对话的资料来源"></select><button id="newSaved">新建已保存的对话</button></section>
+  <p>保存在此 Mac 上。所有消息均关联所选资料。资料内容或权限变更可能隐藏整段对话。</p>
+  <input type="search" id="find" maxlength="128" placeholder="搜索标题和消息" aria-label="搜索">
+  <label><input type="checkbox" id="archived"> 已归档</label>
+  <section id="matches"></section>
+  <button id="deleteAll" class="quiet">删除全部个人对话</button>
+</dialog>
 <dialog id="software" aria-labelledby="softwareTitle">
   <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate">×</button></div>
   <div id="progress" role="status"></div>

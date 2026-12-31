@@ -8,6 +8,8 @@ private struct RemoteState: Decodable {
   let generation: String?
   let revision: String?
   let access: [String]?
+  let history: [String]?
+  let historySupported: Bool?
   let libraries: [String: [String]]?
 }
 
@@ -89,6 +91,27 @@ struct RemoteAccessSheet: View {
     }
   }
 
+  private var historyPermissions: some View {
+    Section {
+      let labels = ["read": tr("Read saved chats", "读取已保存的对话"),
+                    "write": tr("Create, continue and stop", "新建、继续和停止"),
+                    "organize": tr("Rename, pin and archive", "重命名、置顶和归档"),
+                    "delete": tr("Delete chats", "删除对话"),
+                    "export": tr("Export chats", "导出对话")]
+      ForEach(["read", "write", "organize", "delete", "export"], id: \.self) { key in
+        Toggle(labels[key] ?? key, isOn: Binding(get: { state?.history?.contains(key) == true },
+          set: { enabled in
+            var next = Set(state?.history ?? [])
+            if enabled { next.insert(key) } else if key == "read" { next.removeAll() } else { next.remove(key) }
+            request("history", fields: ["history": next.sorted()])
+          }))
+          .disabled(key != "read" && state?.history?.contains("read") != true)
+      }
+    } header: { Text(tr("Saved chats · Personal only", "已保存的对话 · 仅个人")) }
+      footer: { Text(tr("Reading includes past messages. Source-linked chats also require that source. Turning off reading removes every chat grant.",
+                        "读取权限包含过去的消息。关联资料的对话还需对应权限。关闭读取将取消所有对话授权。")) }
+  }
+
   private var libraries: some View {
     Section {
       Picker(tr("Library", "资料库"), selection: $library) {
@@ -122,6 +145,15 @@ struct RemoteAccessSheet: View {
       if state?.paired == true {
         Form {
           permissions
+          if state?.historySupported == true { historyPermissions }
+          else {
+            Text(tr("Saved chats require the 0.9 worker.", "已保存的对话需要 0.9 版网页服务。"))
+            if state?.history?.isEmpty == false {
+              Button(tr("Revoke saved chat access", "撤销对话权限")) {
+                request("history", fields: ["history": [String]()])
+              }
+            }
+          }
           libraries
         }.formStyle(.grouped).disabled(busy)
       } else if state?.upgrade == true {

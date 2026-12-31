@@ -17,9 +17,9 @@ Target 0.8.0 for the first read-only increment, pending approval. Preserve the d
 
 Prioritize the 0.7.3 maintenance bootstrap before 0.8.0 candidate rollout and Phase 7C conversation continuity. Validate the historical stable updater, signed channel transitions, browser-specific permissions and independent recovery on a test Mac. See [release operations](RELEASES.md). Native installation and independent signing-device provisioning remain separate milestones.
 
-## Phase 7C · Conversation continuity (high)
+## Phase 7C · Conversation continuity (0.9.0-rc.1 draft)
 
-Store history on the Mac with explicit temporary sessions. Support desktop and mobile continuation, titles, rename, search, pins, export, single deletion and confirmed bulk deletion. Preserve independent memories. Add streaming, stop, retry, Markdown and code rendering. Handle concurrent edits, duplicate submissions and interrupted connections.
+[Saved chats](CONVERSATIONS.md) adds opt-in local SQLite history, native and paired continuation, bilingual search, streaming and separate history grants. Keep the 0.7.3 and 0.8.0 rollout ahead of this branch. Before approval, verify physical Mac and Safari continuity, real model budgets, revocation, recovery and signer policy. Future work includes scoped retention policies and indexed search if measured workloads warrant it. Memory extraction remains separate.
 
 ## Phase 7D · Unattended reliability (critical before travel)
 
