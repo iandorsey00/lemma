@@ -16,7 +16,7 @@ from scripts import updater
 
 DATA = Path.home() / "Library/Application Support/Lemma/Remote"
 FILES = ("chat_contract conversation documents identity library_search local_intelligence "
-         "memory remote_chat remote_service trusted web_release").split()
+         "memory remote_context remote_chat remote_service trusted web_release").split()
 
 
 def release(repo):

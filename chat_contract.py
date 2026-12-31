@@ -11,7 +11,8 @@ from typing import Callable
 class ChatEndpoint:
     respond: Callable[[str], str]
 
-    def handle(self, request):
+    @staticmethod
+    def question(request):
         if type(request) is not dict or set(request) != {"action", "text"}:
             raise ValueError("Expected action and text only")
         text = request["text"]
@@ -19,7 +20,10 @@ class ChatEndpoint:
                 not text.strip() or len(text.encode("utf-8")) > 1000 or
                 text.lstrip().startswith("/") or "\x00" in text):
             raise ValueError("Invalid chat request")
-        return {"answer": self.respond(text)}
+        return text
+
+    def handle(self, request):
+        return {"answer": self.respond(self.question(request))}
 
 
 def local_chat(scope):

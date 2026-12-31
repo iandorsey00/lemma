@@ -177,6 +177,22 @@ def main(command):
     if command=="install":
         install()
         command="pair"
+    if command == "access":
+        from remote_context import CAPABILITIES
+        with DB.locked() as state:
+            device = state.get("browser", {})
+            if device.get("until", 0) <= time.time():
+                sys.exit("Pair a browser first.")
+            generation = device["generation"]
+            print("Current access:", ", ".join(device.get("access", [])) or "off")
+        print("Replace paired browser access. Enter space-separated sources or off:")
+        print(" ".join(CAPABILITIES))
+        modes = input().split()
+        if not modes or (modes != ["off"] and not set(modes) <= set(CAPABILITIES)):
+            sys.exit("Invalid sources. Access unchanged.")
+        DB.set_access(generation, [] if modes == ["off"] else modes)
+        print("Access updated. Reload Safari.")
+        return
     if command=="revoke":
         DB.revoke()
         print("Browser access revoked. Pending codes cancelled.")
@@ -202,7 +218,7 @@ def main(command):
             print("Open in regular Safari:",host)
             print("One-time code (5 minutes):",DB.invite())
     else:
-        sys.exit("Use status, pair, revoke, stop or start.")
+        sys.exit("Use status, pair, access, revoke, stop or start.")
 
 
 if __name__=="__main__":

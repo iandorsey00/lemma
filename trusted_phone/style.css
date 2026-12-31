@@ -33,3 +33,5 @@ body.themed{--blue:#a62c61;--ink:#492038;--sub:#6a3953;--soft:#fff7fb;--bg:#fce3
 #tools button{background:transparent;color:var(--sub);font-size:14px;padding:9px 5px}
 #logo{width:38px;height:38px;object-fit:contain;border-radius:25%;flex-shrink:0}
 #name{margin-right:auto;min-width:0}
+#source{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:14px}
+#mode{font:inherit;font-size:16px;min-width:0;max-width:65%;padding:8px;border:1px solid var(--sub);border-radius:10px;color:var(--ink);background:var(--soft)}

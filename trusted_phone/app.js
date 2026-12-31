@@ -39,6 +39,8 @@ async function signed(path,data){
 }
 function reset(){
   ++view;
+  el('source').hidden=true;
+  el('mode').replaceChildren();
   el('tools').hidden=true;
   el('logo').hidden=true;
   el('logo').removeAttribute('src');
@@ -71,7 +73,23 @@ function display(reply){
   }
   el('pairing').hidden=true;
   el('chat').hidden=el('log').hidden=el('end').hidden=false;
-  el('note').textContent=tr('Independent questions · No saved memory or files','每个问题独立回答 · 不读取已保存的记忆或文件');
+  const labels={
+    profile:tr('Profile','个人资料'),
+    memories:tr('Saved memories','已确认的记忆'),
+    inferred:tr('Inferences · unconfirmed','推测 · 未确认'),
+    notes:tr('Reference notes','参考笔记'),
+    documents:tr('Documents','文档')
+  };
+  const mode=el('mode');
+  mode.add(new Option(tr('Temporary · No sources','临时 · 不读取资料'),''));
+  for(const [value,label] of Object.entries(labels)){
+    if(reply.access?.includes(value))mode.add(new Option(label,value));
+  }
+  mode.value='';
+  el('source').hidden=false;
+  el('note').textContent=mode.length>1
+    ?tr('Personal · Read only · Resets after each question','个人 · 只读 · 每次提问后重置')
+    :tr('Personal · Saved context off · Approve on Mac','个人 · 已关闭资料访问 · 请在 Mac 上授权');
   statusMessage('');
 }
 async function resume(){
@@ -119,14 +137,24 @@ el('chat').onsubmit=async event=>{
     statusMessage(tr('Use plain text up to 1,000 UTF-8 bytes. Commands are disabled.','请使用纯文本，最多 1000 个 UTF-8 字节。此处不支持命令。'));return;
   }
   const id=view;
-  append(text,'user');q.value='';btn.disabled=true;
+  const mode=el('mode'), source=mode.value;
+  append(mode.selectedOptions[0].text+'\n'+text,'user');
+  mode.value='';
+  q.value='';btn.disabled=true;
   statusMessage(tr('Thinking on your Mac…','正在 Mac 上思考…'));
   try{
-    const reply=await signed('/chat',{action:'chat',text});
-    if(view===id){append(reply.answer,'answer');statusMessage('')}
+    const reply=source ? await signed('/context',{mode:source,text})
+                       : await signed('/chat',{action:'chat',text});
+    if(view===id){append([reply.answer,...(reply.sources||[])].join('\n'),'answer');statusMessage('')}
   }catch(e){
     if(id!==view)return;
     if(e.message==='401')invite(tr('Access ended. Reload or pair again.','连接已结束。请刷新页面或重新配对。'));
+    else if(e.message==='403'){
+      mode.length=1;
+      el('note').textContent=tr('Reload to refresh permissions','重新加载以刷新权限');
+      statusMessage(tr('Access denied. Check permissions on your Mac.','访问被拒绝，请检查 Mac 上的权限。'));
+      if(!q.value)q.value=text;
+    }
     else{statusMessage(tr('No answer. Check your connection and Ollama.','没有收到回复。请检查网络连接和 Ollama。'));if(!q.value)q.value=text}
   }finally{btn.disabled=false}
 };
@@ -148,6 +176,7 @@ el('clear').onclick=()=>{
                  '删除本页的对话和草稿？配对将保留。')))return;
   ++view;
   el('log').replaceChildren();
+  el('mode').value='';
   el('question').value='';
   statusMessage('');
 };

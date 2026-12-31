@@ -1,24 +1,43 @@
 # Lemma development roadmap
 
-## Purpose
+Lemma runs inference and stores personal data on the user's Mac. Each macOS account owns its worker, pairing registry, settings, history, memories, documents and indexes. Instances can share loopback Ollama. Keep instance settings declarative and backward compatible. Keep private data and artwork outside the application and release packages.
 
-Lemma is a private, local-first personal AI assistant. The purpose is to help people think, create, manage their digital environment and pursue lifelong learning while protecting their privacy and autonomy.
+## Current baseline
 
-## Available today
+SwiftUI chat supports streaming, separate Personal and Work memories, local document retrieval, localized instance settings and optional artwork. The per-user login service pairs one browser and verifies signed requests over private Tailscale Serve. Web worker updates and native app updates have separate installation paths. A paired browser starts with stateless Personal chat.
 
-Lemma can chat, search a selected folder, critique plans and cite passages. The controller keeps personal and work memories separate. Only explicit commands save, review, correct or forget memories. The native macOS preview uses SwiftUI, streams 27B by default and offers a 9B option. Ordinary conversation is temporary. The model cannot modify documents or execute shell commands.
+## Phase 7A and 7B · Remote context (immediate)
 
-## Deployment
+The first increment adds Mac-approved, read-only access for one paired browser. A question can use the Personal profile, relevant saved memories, labeled inferences, private notes or approved text documents. Temporary chat stays the default. Authorization, source selection and bounded retrieval run on the account worker. See [remote setup](README.md#read-only-personal-sources).
 
-Lemma provides per-account settings and a local chat request contract. Before remote use, bind authenticated devices to separate account workers, verify denial across accounts and test revocation. Then test private connectivity. Keep Ollama on loopback.
+- **7A** Evaluate relevance and provenance with multilingual fixtures. Add mobile review and separately authorized creation, editing and deletion, each with explicit confirmation. Preserve categories, topic restrictions and the distinction between confirmed and inferred information.
+- **7B** Expand approved libraries, semantic and keyword search, cited answers and summaries, coverage indicators, metadata and mobile browsing. Separate search, read, upload and download grants before expanding access. Keep each off by default. Validate types, sizes, links and boundaries. Keep modification, deletion and arbitrary paths unavailable. Treat retrieved text as untrusted.
 
-## Proposed next steps
+## Phase 7C · Conversation continuity (high)
 
-1. Evaluate memory and retrieval on everyday tasks. Check for stale preferences, missed evidence and unwanted searches. Decide whether selective retrieval is useful before increasing memory capacity.
-2. Evaluate the native preview with long replies, keyboard navigation, separate personal and work memories, and document excerpts. Identify any context or accessibility issues before expanding access.
-3. Introduce document changes only after previews, per-action confirmation and recovery are dependable. Evaluate application control separately.
-4. Explore device access from an iPhone with authentication and an explicit device list.
+Store history on the Mac with explicit temporary sessions. Support desktop and mobile continuation, titles, rename, search, pins, export, single deletion and confirmed bulk deletion. Preserve independent memories. Add streaming, stop, retry, Markdown and code rendering. Handle concurrent edits, duplicate submissions and interrupted connections.
 
-## Open decisions
+## Phase 7D · Unattended reliability (critical before travel)
 
-Does the interface or search quality cause more friction? Test representative questions against known documents. Consider OCR if scanned pages repeatedly block useful work.
+Test service and app recovery, network outages, low disk space, Ollama and model readiness, simultaneous accounts, Fast User Switching, sleep, power loss and restart. Provide a health dashboard, redacted logs, independent device revocation and tested backup and recovery. Document login, LaunchAgent and FileVault limits. Preserve OS security.
+
+For web assets, backend and native updates, show versions and release notes, confirm installation, verify pinned signatures and integrity, back up before migrations, install atomically where possible, check health and roll back failures. Keep update sources and commands under server control.
+
+## Phase 8 · Personalization and interaction
+
+- **8A (high)** Organize identity, preferences, knowledge and episodic memory. Add suggestions with confirmation, confidence and provenance, duplicate and contradiction detection, stale-entry review, search, correction, deletion, import, export, retention and explanations of context used.
+- **8B (high)** Refine iPhone and iPad layouts, themes, accessibility, keyboard handling, Home Screen support and instance icons. Add sidebar search, attachments, copy, regenerate, connection and generation states, full English and Simplified Chinese parity and a subtle project link.
+- **8C (medium)** Add English and Mandarin dictation, push-to-talk, voice selection, spoken replies and optional continuous conversation. Prefer local processing and require consent for external audio.
+
+## Phases 9 and 10
+
+- **9A (medium)** Introduce narrow, read-only grants for Calendar, Reminders, Notes, tasks, approved folders and knowledge bases.
+- **9B (medium)** Preview and explicitly approve consequential actions such as document organization, reports, reminders, calendar changes and predefined workflows. Support audit, cancellation and recovery. Keep retrieved content separate from executable actions and exclude unrestricted shell access.
+- **10 (later)** After the API stabilizes, reuse it in a native SwiftUI iPhone client with Face ID, Keychain, voice, sharing, uploads, widgets, shortcuts, instance appearance and optional notifications.
+
+## Verification before rollout
+
+1. Run fictional CI fixtures for isolation, permissions, retrieval, classifications, temporary sessions, deletion, localization, concurrency, migrations and signed update recovery.
+2. Verify Swift, native controls and browser signatures on macOS.
+3. Exercise both accounts with real devices, private Tailscale connectivity and local inference. Check revocation during generation.
+4. Rehearse restoration and rollback before unattended use.
