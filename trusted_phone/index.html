@@ -23,6 +23,10 @@
 <section id="log" hidden aria-label="Conversation" aria-live="polite"></section>
 </main>
 <footer><div id="status" role="status">Checking this browser…</div>
+<details id="models" hidden><summary>Model · <span id="chosen"></span></summary>
+<select id="preference" aria-label="Model"><option value="quality">Quality</option><option value="fast">Fast</option><option value="automatic">Automatic</option></select>
+<button id="saveDefault" class="quiet">Use for new chats</button>
+<small>Quality for precision and translation. Fast for short questions. Automatic chooses based on the task and available local models.</small></details>
 <label id="source" hidden>For this question <select id="mode"></select></label>
 <button id="stop" hidden>Stop</button>
 <form id="chat" hidden>

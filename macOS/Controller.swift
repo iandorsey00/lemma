@@ -12,7 +12,7 @@ struct Fact: Decodable, Identifiable {
 }
 
 struct Event: Decodable {
-  let assistant, delta, answer, error, notice: String?
+  let assistant, delta, answer, error, notice, choice: String?
   let sources: [Passage]?
   let memories: [Fact]?
   let revision: Int?
@@ -31,7 +31,13 @@ struct Exchange: Identifiable {
 final class Controller: ObservableObject {
   @Published private(set) var assistantName = "Assistant"
   @Published var scope = "personal"
-  @Published var model = "qwen3.5:27b"
+  @Published var model = "quality"
+  @Published var defaultModel = "quality" {
+    didSet {
+      UserDefaults.standard.set(defaultModel, forKey: "defaultChatMode")
+      if messages.isEmpty && !busy { model = defaultModel }
+    }
+  }
   @Published var folder: URL?
   @Published var recursive = false
   @Published var semantic = true
@@ -53,6 +59,11 @@ final class Controller: ObservableObject {
   private let resources: URL
   init(resources: URL = Bundle.main.resourceURL!) {
     self.resources = resources
+    if let mode = UserDefaults.standard.string(forKey: "defaultChatMode"),
+       ["automatic", "fast", "quality"].contains(mode) {
+      defaultModel = mode
+      model = mode
+    }
   }
 
   private func launch() throws {
@@ -140,7 +151,8 @@ final class Controller: ObservableObject {
       let i = messages.count - 1
       messages[i].answer = answer
       messages[i].sources = event.sources ?? []
-      messages[i].notice = event.notice ?? ""
+      messages[i].notice = [event.choice.map { modeName($0) }, event.notice]
+        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
       waitingAnswer = false
       busy = false
     } else if let records = event.memories {
@@ -199,6 +211,7 @@ final class Controller: ObservableObject {
     guard !writing else { return }
     shutdown()
     personalContext = false
+    model = defaultModel
     messages = []
     facts = []
     draft = ""
@@ -257,5 +270,13 @@ final class Controller: ObservableObject {
     writing = true
     onSaved = completed
     submit(["action": action, "key": id, "text": text, "kind": kind, "docs": docs])
+  }
+}
+
+func modeName(_ mode: String) -> String {
+  switch mode {
+  case "automatic": return tr("Automatic", "自动")
+  case "fast": return tr("Fast", "快速")
+  default: return tr("Quality", "高质量")
   }
 }

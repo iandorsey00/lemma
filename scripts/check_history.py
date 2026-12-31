@@ -80,6 +80,11 @@ def run(browser, locale, root):
         page.wait_for_selector("#chat")
         assert page.is_hidden("#historyButton")
         assert ("临时" if china else "Temporary") in page.inner_text("#titleBar")
+        assert page.inner_text("#chosen") == ("高质量" if china else "Quality")
+        page.click("#models summary")
+        page.select_option("#preference", "fast")
+        page.click("#saveDefault")
+        page.click("#models summary")
         page.fill("#question", "Example")
         page.click("#chat button")
         page.wait_for_selector("#log table")
@@ -92,6 +97,8 @@ def run(browser, locale, root):
         desktop.request(dict(op="send", token=secrets.token_hex(16), id=first["id"],
                              rev=1, text="Example 旅行"))
         page.reload()
+        page.wait_for_selector("#historyButton")
+        assert page.input_value("#preference") == "fast"
         page.click("#historyButton")
         page.fill("#find", "蓝色")
         page.wait_for_selector(".openChat")
@@ -101,6 +108,11 @@ def run(browser, locale, root):
         assert not page.locator("#log img").count()
         page.click("#log > button:first-child")
         page.wait_for_function("!document.querySelector('#question').disabled")
+        page.click("#models summary")
+        page.select_option("#preference", "automatic")
+        page.wait_for_function("selected.preference==='automatic' && !submitting")
+        assert desktop.request(dict(op="read", id=first["id"]))["preference"] == "automatic"
+        page.click("#models summary")
         page.fill("#question", "Continue")
         page.click("#chat button")
         page.wait_for_function("document.querySelectorAll('#log table').length===2")

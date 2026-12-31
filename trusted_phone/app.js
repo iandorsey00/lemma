@@ -135,6 +135,10 @@ const sendButton=el('chat').querySelector('button');
 const dateLabel=t=>new Date(t*1000).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'});
 const allowed=right=>grants.includes(right);
 const strings={
+  waiting:tr('Waiting for or loading local model…','正在等待或加载本地模型…'),
+  unavailable:tr('Model unavailable · Check Ollama or switch modes','模型不可用 · 请检查 Ollama 或切换模式'),
+  translation_failed:tr('Translation check failed · Shorten the source or try Quality','翻译检查失败 · 请缩短原文或尝试高质量'),
+  busy:tr('Local model busy · Retry shortly','本地模型正忙 · 请稍后重试'),
   generating:tr('Generating…','生成中…'),completed:tr('Completed','已完成'),
   failed:tr('Failed · Check Ollama','失败 · 请检查 Ollama'),stopped:tr('Stopped','已停止'),
   interrupted:tr('Interrupted','已中断')
@@ -210,7 +214,37 @@ function format(parent,text){
     }
   });
 }
+const modelModes={quality:tr('Quality','高质量'),fast:tr('Fast','快速'),automatic:tr('Automatic','自动')};
+function defaultModel(){
+  try{
+    const value=localStorage.getItem('lemma-default-mode');
+    if(Object.hasOwn(modelModes,value))return value;
+  }catch{}
+  return 'quality';
+}
+let temporaryModel=defaultModel();
+el('saveDefault').onclick=()=>{
+  try{
+    localStorage.setItem('lemma-default-mode',el('preference').value);
+    statusMessage(tr('Default saved for this browser','已保存此浏览器的默认模型'));
+  }catch{statusMessage(tr('Browser storage unavailable','无法使用浏览器存储'))}
+};
+el('preference').onchange=async event=>{
+  const preference=event.target.value;
+  if(!selected){temporaryModel=preference;controls();return}
+  const id=view;
+  submitting=true;controls();
+  try{
+    await signed('/history',{op:'select',id:selected.id,rev:selected.rev,preference});
+  }catch(e){if(id===view)errorMessage(e)}
+  finally{
+    if(id===view){submitting=false;await syncChat();controls()}
+  }
+};
 function clearState(){
+  temporaryModel=defaultModel();
+  el('models').open=false;
+  el('models').hidden=true;
   clearTimeout(timer);clearTimeout(listTimer);
   ++listSerial;++syncSerial;
   if(el('drawer').open)el('drawer').close();
@@ -226,6 +260,11 @@ function controls(){
   const active=timeline.at(-1);
   const running=active?.status==='generating'||liveKey!==null;
   el('historyButton').hidden=!allowed('read');
+  const choice=selected?.preference||temporaryModel;
+  el('models').hidden=legacyPackage;
+  el('preference').value=choice;
+  el('chosen').textContent=modelModes[choice];
+  el('preference').disabled=submitting||running||!!(selected&&!allowed('write'));
   el('stop').hidden=legacyPackage||!running||!!(selected&&!allowed('write'));
   el('source').hidden=!!selected;
   el('titleBar').hidden=false;
@@ -271,7 +310,10 @@ function renderAnswer(container,turn){
   else format(container,turn.answer);
   for(const citation of turn.refs||[])node('small',citation,container,'citation');
   const bar=node('section',undefined,container,'replyBar');
-  node('small',turn.superseded?tr('Earlier answer','先前的回答'):strings[turn.status],bar);
+  const state=turn.status==='generating'&&!turn.answer?'waiting':turn.status;
+  const actual=modelModes[turn.choice]||turn.model;
+  const label=turn.superseded?tr('Earlier answer','先前的回答'):strings[state];
+  node('small',actual?label+' · '+actual:label,bar);
   if(turn.answer)copyButton(bar,turn.answer);
 }
 function renderTimeline(initial=false){
@@ -330,7 +372,7 @@ async function syncChat(older=false,initial=false){
       }
     }
     const running=timeline.at(-1)?.status==='generating';
-    statusMessage(running?strings.generating:tr('Connected to Mac','已连接 Mac'));
+    statusMessage(running?(timeline.at(-1).answer?strings.generating:strings.waiting):tr('Connected to Mac','已连接 Mac'));
     schedule(running?650:3400);
   }catch(e){
     if(serial!==syncSerial)return;
@@ -386,6 +428,7 @@ async function manage(item,op){
   if(op==='create'){
     data.token=uid();
     data.source=el('newSource').value;
+    data.preference=defaultModel();
   }
   try{
     const result=await signed('/history',data);
@@ -476,8 +519,8 @@ async function temporaryQuestion(text,source){
   const reply=node('div',undefined,log,'reply');
   el('question').value='';
   el('mode').value='';
-  statusMessage(strings.generating);
-  let failures=0, data={op:'start',token:key,text,source};
+  statusMessage(strings.waiting);
+  let failures=0, data={op:'start',token:key,text,source,preference:temporaryModel};
   try{
     for(;;){
       let result;
@@ -501,6 +544,7 @@ async function temporaryQuestion(text,source){
       if(id!==view)return;
       const stick=data.op==='start'||main.scrollHeight-main.scrollTop-main.clientHeight<75;
       renderAnswer(reply,result);
+      if(result.answer)statusMessage(strings.generating);
       if(stick)main.scrollTop=main.scrollHeight;
       if(result.status!=='generating'){
         statusMessage(strings[result.status]);

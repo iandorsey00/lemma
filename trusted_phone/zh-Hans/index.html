@@ -23,6 +23,10 @@
 <section id="log" hidden aria-label="对话" aria-live="polite"></section>
 </main>
 <footer><div id="status" role="status">正在验证浏览器…</div>
+<details id="models" hidden><summary>模型 · <span id="chosen"></span></summary>
+<select id="preference" aria-label="模型"><option value="quality">高质量</option><option value="fast">快速</option><option value="automatic">自动</option></select>
+<button id="saveDefault" class="quiet">设为新对话默认值</button>
+<small>高质量适合精确任务和翻译。快速适合简短问题。自动模式根据任务和本地模型选择。</small></details>
 <label id="source" hidden>本次提问 <select id="mode"></select></label>
 <button id="stop" hidden>停止</button>
 <form id="chat" hidden>

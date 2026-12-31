@@ -81,3 +81,6 @@ summary{font-size:14px;color:var(--sub);padding:10px 0;cursor:pointer}
 .replyBar{border-bottom:1px solid var(--soft)}
 .themed #log .reply{width:100%;padding:12px}
 @media(max-height:520px){header{padding:3px 0}#note{display:none}textarea{height:48px}footer{padding-bottom:0}#tools button{padding:4px}}
+#models summary{color:var(--sub);font-size:14px;min-height:24px}
+#models select{background:var(--soft);color:var(--ink);border:0;border-radius:12px;font-size:16px;min-height:44px;padding:8px}
+#models small{display:block;font-size:13px;text-align:left;margin:6px 0 10px}
