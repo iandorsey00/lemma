@@ -79,7 +79,9 @@ def migrate(path, db):
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version > SCHEMA:
         raise RuntimeError("Newer history format")
-    if version == SCHEMA:
+    # Backwards-readable extension. 0.9.0 names columns on INSERT and ignores extras.
+    extend = SCHEMA >= 2 and not any(row[1] == "preference" for row in db.execute("PRAGMA table_info(chats)"))
+    if version == SCHEMA and not extend:
         return
     if version or db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]:
         backup = path.with_suffix(".before-%d-%s.sqlite" % (version, secrets.token_hex(6)))
@@ -93,6 +95,8 @@ def migrate(path, db):
         for sql in SCHEMAS[level]:
             db.execute(sql)
         db.execute(f"PRAGMA user_version={level}")
+    if extend:
+        db.execute("ALTER TABLE chats ADD COLUMN preference TEXT NOT NULL DEFAULT 'quality'")
     db.commit()
 
 
@@ -146,7 +150,7 @@ def respond(scope, root, mode, stamp, question, history, selected, emit, cancell
     stream = model.Stream(emit)
     stream.cancelled = cancelled
     tokens = [(var, var.set(value)) for var, value in (
-        (ACTIVE_IDENTITY, identity), (model.ACTIVE_MODEL, selected), (model.ACTIVE_STREAM, stream))]
+        (ACTIVE_IDENTITY, identity), (model.ACTIVE_MODEL, selected.name), (model.ACTIVE_PLAN, selected), (model.ACTIVE_STREAM, stream))]
     refs = []
     try:
         if cancelled():
@@ -232,7 +236,9 @@ class Store:
 
     @staticmethod
     def info(row):
-        return {key: row[key] for key in ("id", "title", "rev", "pinned", "archived", "updated", "source")}
+        info = {key: row[key] for key in ("id", "title", "rev", "pinned", "archived", "updated", "source")}
+        info["preference"] = row["preference"] if "preference" in row.keys() else "quality"
+        return info
 
     def listing(self, db, body):
         query = body.get("query", "")
@@ -282,7 +288,7 @@ class Store:
         require(type(body) is dict and not set(body).intersection({"scope", "path", "folder", "history", "system"}))
         op = body.get("op")
         right = {"list": "read", "read": "read", "create": "write", "send": "write",
-                 "retry": "write", "stop": "write", "rename": "organize", "pin": "organize",
+                 "select": "write", "retry": "write", "stop": "write", "rename": "organize", "pin": "organize",
                  "archive": "organize", "delete": "delete", "clear": "delete", "export": "export"}.get(op)
         if right not in self.rights:
             raise PermissionError
@@ -300,11 +306,15 @@ class Store:
                 previous = self.replay(db, token, body)
                 if previous:
                     return self.info(self.lookup(db, previous))
+                choice = body.get("preference", "quality")
+                require(choice in model.MODES)
                 stamp = snapshot(self.root, mode)[0]
                 cid = secrets.token_hex(16)
                 now = time.time()
                 db.execute("INSERT INTO chats(id,title,created,updated,source,stamp) VALUES(?,?,?,?,?,?)",
                            (cid, "", now, now, mode, stamp))
+                if choice != "quality":
+                    db.execute("UPDATE chats SET preference=? WHERE id=?", (choice, cid))
                 db.execute("INSERT INTO requests VALUES(?,?,?)", (token, checksum(body), cid))
                 return self.info(self.lookup(db, cid))
             if op == "clear":
@@ -338,7 +348,11 @@ class Store:
                 db.execute("UPDATE requests SET digest=NULL WHERE target=?", (cid,))
                 db.execute("DELETE FROM chats WHERE id=?", (cid,))
                 return {"ok": True}
-            if op == "rename":
+            if op == "select":
+                choice = body.get("preference")
+                require(choice in model.MODES)
+                db.execute("UPDATE chats SET preference=? WHERE id=?", (choice, cid))
+            elif op == "rename":
                 title = body.get("title")
                 require(type(title) is str and 0 < len(title.strip()) <= 100 and title.isprintable())
                 db.execute("UPDATE chats SET title=?,manual=1 WHERE id=?", (title.strip(), cid))
@@ -396,13 +410,20 @@ class Store:
                     db.execute("UPDATE turns SET superseded=1 WHERE seq=?", (last["seq"],))
                 else:
                     question = chat.ChatEndpoint.question(dict(action="chat", text=body.get("text")))
-                selected = model.CHAT_MODEL if self.remote else body.get("model", model.CHAT_MODEL)
-                require(selected in (model.CHAT_MODEL, model.MODEL))
-                history = recent(db, cid, SOURCE_BUDGET if row["source"] else HISTORY_BUDGET[selected])
+                require("model" not in body and "preference" not in body)
+                history = recent(db, cid, SOURCE_BUDGET if row["source"] else max(HISTORY_BUDGET.values()))
+                selected = model.ModelPlan(row["preference"], question, history, row["source"] in chat.LIBRARIES)
+                budget = min(selected.context, HISTORY_BUDGET[model.CHAT_MODEL if selected.choice == "quality" else model.MODEL])
+                if not row["source"] and budget < max(HISTORY_BUDGET.values()):
+                    history = recent(db, cid, budget)
+                if history and conversation.TRANSLATE.search(question):
+                    # Never translate a truncated prefix of the previous answer.
+                    history[-1][1] = db.execute("""SELECT answer FROM turns WHERE chat=? AND status='completed'
+                        AND superseded=0 ORDER BY seq DESC LIMIT 1""", (cid,)).fetchone()[0]
                 now = time.time()
                 db.execute("INSERT INTO requests VALUES(?,?,?)", (token, checksum(body), cid))
                 db.execute("""INSERT INTO turns(chat,id,question,status,model,created,changed)
-                             VALUES(?,?,?,'generating',?,?,?)""", (cid, token, question, selected, now, now))
+                             VALUES(?,?,?,'generating',?,?,?)""", (cid, token, question, selected.name, now, now))
                 if not last and not row["manual"]:
                     db.execute("UPDATE chats SET title=? WHERE id=?", (title_for(question), cid))
                 self.bump(db, cid)
@@ -433,8 +454,8 @@ class Store:
 
         def save(state):
             with self.connect(True) as db:
-                result = db.execute("""UPDATE turns SET answer=?,status=?,changed=?,refs=?
-                    WHERE id=? AND status='generating'""", (text, state, time.time(), json.dumps(refs), token))
+                result = db.execute("""UPDATE turns SET answer=?,status=?,changed=?,refs=?,model=?
+                    WHERE id=? AND status='generating'""", (text, state, time.time(), json.dumps(refs), selected.name, token))
                 if result.rowcount != 1:
                     raise InterruptedError
                 self.bump(db, cid)
@@ -452,6 +473,12 @@ class Store:
                 text, refs = respond(self.scope, self.root, row["source"], row["stamp"],
                                      question, history, selected, emit, cancelled)
                 status = "completed"
+            except model.Unavailable:
+                status = "unavailable"
+            except conversation.TranslationError:
+                status = "translation_failed"
+            except model.Overloaded:
+                status = "busy"
             except InterruptedError:
                 status = "interrupted"
             except Exception:
@@ -483,7 +510,9 @@ class Temporary:
                     raise BlockingIOError
                 q = chat.ChatEndpoint.question(dict(action="chat", text=body.get("text")))
                 stamp = snapshot(self.root, mode)[0]
-                self.job = dict(key=key, status="generating", answer="", refs=[], mode=mode, stamp=stamp)
+                require("model" not in body)
+                plan = model.ModelPlan(body.get("preference", "quality"), q, documents=mode in chat.LIBRARIES)
+                self.job = dict(key=key, plan=plan, status="generating", answer="", refs=[], mode=mode, stamp=stamp)
                 threading.Thread(target=self.run, args=(self.job, q, guard), daemon=True).start()
             job = self.job
             if not job or job["key"] != key:
@@ -497,7 +526,8 @@ class Temporary:
             if job["stamp"] != snapshot(self.root, job["mode"])[0]:
                 self.job = None
                 raise PermissionError
-            return {k: job[k] for k in ("status", "answer", "refs")}
+            return dict(status=job["status"], answer=job["answer"], refs=job["refs"],
+                        choice=job["plan"].choice)
 
     def run(self, job, q, guard):
         def cancelled():
@@ -515,12 +545,14 @@ class Temporary:
 
         try:
             answer, refs = respond("personal", self.root, job["mode"], job["stamp"], q,
-                                   [], model.CHAT_MODEL, emit, cancelled)
+                                   [], job["plan"], emit, cancelled)
             if not cancelled():
                 job.update(answer=answer, refs=refs, status="completed")
-        except Exception:
+        except Exception as exc:
             if job["status"] == "generating":
-                job["status"] = "failed"
+                job["status"] = ("unavailable" if isinstance(exc, model.Unavailable) else
+                                 "translation_failed" if isinstance(exc, conversation.TranslationError) else
+                                 "busy" if isinstance(exc, model.Overloaded) else "failed")
         finally:
             # Keep only an identity marker in the timer, never the cleared payload.
             marker = object()

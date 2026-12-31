@@ -21,6 +21,9 @@ class DesktopTests(unittest.TestCase):
         prefs = patch.object(conversation, "PROFILE", profile)
         prefs.start()
         self.addCleanup(prefs.stop)
+        tags = patch("local_intelligence.inventory", return_value={local_intelligence.MODEL, local_intelligence.CHAT_MODEL})
+        tags.start()
+        self.addCleanup(tags.stop)
         self.session = desktop.Session()
 
     def send(self, action="ask", scope="personal", **kwargs):

@@ -284,7 +284,7 @@ class Saved(unittest.TestCase):
         before = (remote/"Conversations/personal.sqlite").read_bytes()
         (remote/"app/VERSION").write_text("v0.8.0")
         web_release.swap(remote, folder, "v0.8.0", lambda: True)
-        web_release.swap(remote, next(remote.glob("previous-*/app")), "v0.9.0", lambda: True)
+        web_release.swap(remote, next(remote.glob("previous-*/app")), web_release.release(web_release.ROOT), lambda: True)
         self.assertEqual((remote/"Conversations/personal.sqlite").read_bytes(), before)
         self.assertEqual(call(dict(op="read", id=cid), "history.py")["id"], cid)
         self.assertEqual(old.installed(remote), "v0.8.0")

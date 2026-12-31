@@ -88,33 +88,189 @@ def read(fd, entries, name):
     return data.decode("utf-8-sig")
 
 
+MODES = ("automatic", "fast", "quality")
+ACTIVE_PLAN = ContextVar("active_plan", default=None)
+
+
+class Overloaded(ValueError):
+    def __init__(self):
+        super().__init__("Local model busy. Try again shortly.")
+
+
+class Unavailable(ValueError):
+    def __init__(self):
+        super().__init__("Local model unavailable. Check Ollama or select another mode.")
+
+
+def assignments():
+    """Only an account owner can map modes to local tags and context sizes."""
+    from conversation import PROFILE, preference
+    from identity import check_parent
+    config = dict(fast=MODEL, quality=CHAT_MODEL, fast_context=16384, quality_context=8192)
+    try:
+        check_parent(PROFILE.parent)
+        folder = PROFILE.parent
+        info = folder.lstat()
+        if folder.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise Unavailable()
+        raw = preference(folder/"models.json", 2048, private=True)
+    except FileNotFoundError:
+        return config
+    data = json.loads(raw)
+    if type(data) is not dict or set(data) - set(config):
+        raise Unavailable()
+    config.update(data)
+    for key in ("fast", "quality"):
+        name, size = config[key], config[key+"_context"]
+        if (type(name) is not str or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*(?:/[a-zA-Z0-9._-]+)?:[a-zA-Z0-9._-]+", name)
+                or len(name) > 128 or "cloud" in name.lower() or ".." in name
+                or type(size) is not int or not 4096 <= size <= 32768):
+            raise Unavailable()
+    return config
+
+
+def inventory(endpoint, configured):
+    """Filter to configured tags. Do not expose other models or active requests."""
+    try:
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", 11434, timeout=3)) as conn:
+            conn.request("GET", "/api/" + endpoint)
+            response = conn.getresponse()
+            if response.status != 200:
+                raise Unavailable()
+            rows = json.loads(response.read(2_000_000))["models"]
+            return {row["name"] for row in rows if row.get("name") in configured
+                    and not row.get("remote_host") and not row.get("remote_model")}
+    except (OSError, http.client.HTTPException, KeyError, AttributeError, TypeError, ValueError):
+        raise Unavailable() from None
+
+
+class ModelPlan:
+    def __init__(self, mode, question, history=(), documents=False, config=None):
+        from conversation import TRANSLATE, PRECISE
+        if mode not in MODES:
+            raise ValueError("Choose an installed local model.")
+        self.config = assignments() if config is None else config
+        self.mode = mode
+        self.reason = "explicit"
+        self.choice = mode
+        self.warm = None
+        self.retries = 0
+        if mode == "automatic":
+            self.reason = ("documents" if documents else "translation" if TRANSLATE.search(question)
+                           else "precision" if PRECISE.search(question) else "context"
+                           if len(question.encode()) > 450 or len(history) > 4 or
+                           len(json.dumps(history, ensure_ascii=False).encode()) > 3500 else "short")
+            self.choice = "fast" if self.reason == "short" else "quality"
+        self.ready = False
+
+    @property
+    def name(self):
+        return self.config[self.choice]
+
+    @property
+    def context(self):
+        return self.config[self.choice+"_context"]
+
+    def prepare(self):
+        if self.ready:
+            return
+        tags = {self.config["fast"], self.config["quality"]}
+        available = inventory("tags", tags)
+        loaded = None
+        with contextlib.suppress(Unavailable):
+            loaded = inventory("ps", tags) & available
+        if self.mode == "automatic":
+            if self.name not in available:
+                self.choice = "quality" if self.choice == "fast" else "fast"
+                self.reason = "available"
+            elif self.reason == "short" and loaded == {self.config["quality"]}:
+                self.choice, self.reason = "quality", "resident"
+        if self.name not in available:
+            raise Unavailable()
+        self.warm = None if loaded is None else self.name in loaded
+        self.ready = True
+
+
+def fit_context(system, payload, context):
+    # Conservative byte estimate for common bilingual prose. Reserve output and framing.
+    capacity = (context - 1024 - 256) * 2
+    room = capacity - len(system.encode())
+    data = dict(payload)
+    for field in ("history", "evidence"):
+        if field in data:
+            data[field] = list(data[field])
+    def size():
+        return len(json.dumps(data, ensure_ascii=False).encode())
+    while size() > room and data.get("history"):
+        data["history"].pop(0)
+    while size() > room and len(data.get("evidence", ())) > 1:
+        data["evidence"].pop()
+    if size() > room:
+        raise ValueError("Context too large. Shorten the source or start a new chat.")
+    return data
+
+
 def chat(system, payload, schema=None):
+    from conversation import output_task, TranslationError
     stream = ACTIVE_STREAM.get() if schema is None else None
-    if stream:
-        stream.count = len(payload.get("evidence", ()))
-    body = dict(
-        model=ACTIVE_MODEL.get(),
-        stream=stream is not None,
-        think=False,
-        options=dict(
-            num_ctx=8192 if ACTIVE_MODEL.get() == "qwen3.5:27b" else 16384,
-            num_predict=1024,
-            temperature=0 if schema else 0.25,
-        ),
-        messages=[
-            dict(role="system", content=system),
-            dict(role="user", content=json.dumps(payload, ensure_ascii=False)),
-        ],
-    )
-    if schema:
-        body["format"] = schema
-    result = request("chat", body)
-    if result.get("done_reason") == "length":
-        raise ValueError("Model response truncated. Try a shorter question.")
-    return result["message"]["content"]
+    plan = ACTIVE_PLAN.get()
+    task = None
+    if not schema:
+        system, payload, task = output_task(system, payload)
+    if plan:
+        plan.prepare()
+    for attempt in range(2):
+        if attempt:
+            if stream and getattr(stream, "cancelled", lambda: False)():
+                raise InterruptedError
+            if plan:
+                plan.retries += 1
+            system += "\nRetry. Check target language, line breaks and each exact ZX token. No preamble."
+        ctx = plan.context if plan else (8192 if ACTIVE_MODEL.get() == CHAT_MODEL else 16384)
+        fitted = fit_context(system, payload, ctx)
+        if stream:
+            stream.count = len(fitted.get("evidence", ()))
+        if "evidence" in payload:
+            payload["evidence"][:] = fitted["evidence"]
+        body = dict(
+            model=plan.name if plan else ACTIVE_MODEL.get(), stream=stream is not None,
+            think=False, keep_alive="3m",
+            options=dict(num_ctx=ctx, num_predict=1024, temperature=0 if schema or task else 0.25),
+            messages=[dict(role="system", content=system),
+                      dict(role="user", content=json.dumps(fitted, ensure_ascii=False))],
+        )
+        if schema:
+            body["format"] = schema
+        if stream:
+            stream.hold = bool(task)
+        try:
+            result = request("chat", body)
+        finally:
+            if stream:
+                stream.hold = False
+        if result.get("done_reason") == "length":
+            raise ValueError("Model response truncated. Try a shorter question.")
+        text = result["message"]["content"]
+        if not stream:
+            text = re.sub(r"<think>.*?(?:</think>|$)", "", text, flags=re.S | re.I)
+        if not task:
+            return text
+        try:
+            text = task.restore(text)
+        except TranslationError:
+            if attempt:
+                raise
+            continue
+        if stream:
+            if getattr(stream, "cancelled", lambda: False)():
+                raise InterruptedError
+            stream.write(text, final=True)
+            stream.end = time.perf_counter()
+        return text
 
 
 def request(endpoint, body):
+    plan = ACTIVE_PLAN.get()
     with contextlib.closing(
         http.client.HTTPConnection("127.0.0.1", 11434, timeout=120)
     ) as conn:
@@ -141,12 +297,18 @@ def request(endpoint, body):
             threading.Thread(target=monitor, daemon=True).start()
             try:
                 response = conn.getresponse()
+                if response.status == 503:
+                    raise Overloaded()
                 if response.status != 200:
-                    raise ValueError("Local inference unavailable")
+                    raise Unavailable()
                 return stream.read(response)
             finally:
                 done.set()
         response = conn.getresponse()
+        if response.status == 503:
+            raise Overloaded()
+        if response.status != 200 and plan:
+            raise Unavailable()
         if response.status != 200:
             raise ValueError(
                 f"Ollama HTTP {response.status}. Check ollama list for {body['model']}."
@@ -224,6 +386,8 @@ class Stream:
         self.end = None
         self.count = 0
         self.pending = ""
+        self.hold = False
+        self.metrics = {}
 
     def write(self, chunk, final=False):
         self.pending += chunk
@@ -278,14 +442,18 @@ class Stream:
                     piece, pending = pending[:len(pending)-hold], pending[len(pending)-hold:]
                 if piece and not hidden:
                     parts.append(piece)
-                    self.write(piece)
+                    if not self.hold:
+                        self.write(piece)
                 if index < 0:
                     break
                 hidden = not hidden
             if event.get("done") is True:
-                self.write("", final=True)
-                self.end = time.perf_counter()
-                if self.first is None:
+                self.metrics = {k: event[k] for k in ("load_duration", "prompt_eval_duration",
+                    "eval_duration", "prompt_eval_count", "eval_count") if type(event.get(k)) is int}
+                if not self.hold:
+                    self.write("", final=True)
+                    self.end = time.perf_counter()
+                if not self.hold and self.first is None:
                     raise ValueError("No visible answer from Ollama.")
                 return dict(
                     message=dict(content="".join(parts)),
@@ -378,9 +546,9 @@ def answer(
         system += " Only excerpts fit. State this limitation and avoid claims of complete coverage."
     if history and not had_matches:
         system += " If the question changes topic, say you found no matching evidence."
+    reply = clean_reply(chat(system, payload), len(payload["evidence"]))
     if passages is not None:
         passages.extend(payload["evidence"])
-    reply = clean_reply(chat(system, payload), len(payload["evidence"]))
     sources = "\n".join(f"[{e['id']}] {e['source']}" for e in payload["evidence"])
     if references is not None:
         references.extend(sources.splitlines())
