@@ -140,7 +140,7 @@ class Trusted:
         with self.lock:
             if self.nonces.pop(nonce, 0) <= time.monotonic() or self.ended.is_set():
                 raise Rejected(401)
-        if path not in ("/pair","/resume","/chat","/end","/updates","/install"):
+        if path not in ("/pair","/resume","/chat","/end","/software","/cancel","/channel","/updates","/restore","/install"):
             raise Rejected(404)
         if path != "/pair":
             generation = self.registry.check(key)
@@ -161,13 +161,11 @@ class Trusted:
         if not self.busy.acquire(False):
             raise Rejected(429)
         try:
-            if path == "/install":
-                return self.offer.install(generation, data,
-                    lambda: not self.ended.is_set() and self.registry.check(key) == generation)
-            if path == "/updates":
-                if data != {}:
+            if path in ("/software", "/cancel", "/channel", "/updates", "/restore", "/install"):
+                try:
+                    reply = self.offer.request(self.registry, generation, path, data)
+                except PermissionError:
                     raise Rejected()
-                reply = self.offer.check(generation)
             else:
                 reply = self.endpoint.handle(data)
             if self.ended.is_set() or self.registry.check(key) != generation:

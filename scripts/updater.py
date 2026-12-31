@@ -42,8 +42,38 @@ def newest(refs, current):
     return best
 
 
-def authenticate(raw, tag, key, directory):
-    version(tag)
+CHANNELS = ("stable", "rc", "dev")
+
+
+def web_version(tag):
+    base, separator, suffix = tag.partition("-")
+    numbers = version(base)
+    if not separator:
+        return (*numbers, 2, 0)
+    match = re.fullmatch(r"(dev|rc)\.(0|[1-9][0-9]{0,8})", suffix)
+    if not match:
+        raise ValueError("Invalid web version")
+    return (*numbers, int(match[1] == "rc"), int(match[2]))
+
+
+def eligible(tag, channel):
+    return web_version(tag)[3] >= 2 - CHANNELS.index(channel)
+
+
+def latest_web(refs, current, channel):
+    best = current
+    for line in refs.decode().splitlines():
+        tag = line.partition("refs/tags/")[2]
+        try:
+            if eligible(tag, channel) and web_version(tag) > web_version(best):
+                best = tag
+        except ValueError:
+            continue
+    return best
+
+
+def authenticate(raw, tag, key, directory, *, web=False):
+    (web_version if web else version)(tag)
     body, marker, signature = raw.partition(b"-----BEGIN SSH SIGNATURE-----")
     headers = body.split(b"\n\n", 1)[0].splitlines()
     if not marker or len(headers) != 4 or headers[1:3] != [b"type commit", b"tag " + tag.encode()] or not re.fullmatch(rb"object [0-9a-f]{40}", headers[0]):
