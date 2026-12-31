@@ -54,3 +54,17 @@ The desktop version is read from the current user's Applications/Lemma.app when 
 ### Unconfirmed recovery
 
 Software updates shows the pairing deadline, worker heartbeat, local model inventory, loaded supervisor and disk warnings to the update administrator. Model presence does not prove inference works. If rollback cannot be confirmed, the supervisor moves the job out of the launchd queue to Remote/interrupted-job and blocks further changes. Stop both agents locally, save that record and both trees, verify the known-good digest and restore the trusted version. Archive the marker outside Remote only after reconciling state and confirming health. Never requeue the file. Check pairing before extended travel. A pairing lasts 180 days.
+
+## Conversation continuity release gates
+
+Keep 0.7.1 → 0.7.3 → 0.8.0-rc.1 → 0.8.0 ahead of the proposed 0.9.0-rc.1. Use the reviewed manifest-aware packager. A direct 0.7.1 package omits history.py and cannot provide continuity. Keep the bootstrap independently deployable. The worker manifest remains version 1 and covers web and worker only. Install the 0.9 native app separately to manage grants and share history.
+
+An older desktop or worker ignores the new files. Only upgraded clients can open them. A web rollback leaves history in place and suspends web continuity on pre-history builds. The supervisor restores code only. SQLite user_version 2 is separate from release metadata. Newer unknown history formats refuse access. Before any incompatible migration require an explicit compatibility plan for **both** readers and the rollback build, including [offline recovery](HISTORY-RECOVERY.md). Never auto-restore an older database on code rollback.
+
+This stacked draft is ineligible for production signing. Reconcile the application branch against dev/instances after its prerequisites land. Require exact-commit Linux and macOS checks and independent release review. The signer policy in the separate authorization work pins scripts/build-mac.zsh. Review its addition of history.py to the native bundle and independently verify the resulting SHA-256 before authorizing that policy change. Retain earlier approved pins for earlier releases. Never trust a hash solely because it appears here.
+
+```sh
+shasum -a 256 scripts/build-mac.zsh
+```
+
+Draft build script digest is `6cb58159ae330ed46053d4e5dc33693224e79ec63acdff9350f25b861543adc8`. Recheck after integration. Extend the deployment backup kit separately before relying on it for conversation data.

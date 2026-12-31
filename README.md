@@ -10,7 +10,7 @@ The SwiftUI application bundles the Python controller source and personality. It
 
 - Return sends. Shift-Return adds a line. Escape stops generation and resets the model's recent context. Command-N starts a fresh chat.
 - Command-O selects a trusted folder and enters Documents mode. Use the composer control to switch back to Chat. Click Sources below an answer to inspect the supplied excerpts. Subfolders are off by default. Use a dedicated folder or the CLI for name exclusions.
-- Command-Shift-M opens the memory editor. Switching Personal or Work clears the conversation and disconnects the folder. Lemma keeps no transcript on disk. Only the two most recent exchanges per mode are supplied with follow-up requests. Selecting or disconnecting a folder restarts the controller.
+- Command-Shift-M opens the memory editor. Switching Personal or Work clears temporary chat and disconnects the folder. Temporary chat keeps up to two recent exchanges per mode in memory. Selecting or disconnecting a folder restarts the controller.
 - Use the Memory editor for saved facts. The slash commands described below apply to the terminal.
 
 ## Per-account settings
@@ -43,6 +43,14 @@ python3 -B local_intelligence.py . search "permissions"
 python3 -B local_intelligence.py . query "How does semantic search work?"
 python3 -B local_intelligence.py . chat --semantic
 ```
+
+## Saved chats · Phase 7C draft
+
+Chat starts temporary. To keep a conversation, open **Saved chats** (⌘F) in the Mac sidebar and start a new one. Choose the scope first. Saved chats stay in this Mac account and never create memories automatically. A title comes from your first question, so rename sensitive titles before sharing access.
+
+For iPhone continuation, use matching 0.9 builds. In Personal, open remote permissions on the Mac and grant the paired browser read and write access to saved chats. Reload Safari, open history and select the same title. Reading grants access to **all eligible Personal chats**, including archived ones. Organization, deletion, export and each private source have separate controls. Work stays local. Temporary phone questions still stand alone.
+
+See [conversation privacy and verification](CONVERSATIONS.md) and [history recovery](HISTORY-RECOVERY.md).
 
 ## Conversation
 
@@ -237,11 +245,11 @@ Lemma is the shared application. An instance is a private settings record in a m
 
 The personal record controls the Mac interface and the trusted phone interface. Each scope chooses its own reply preferences. The optional owner-only wallpaper.jpg lives beside the settings directory. Keep a separate copy in the private Remote directory for paired phones. Restart after changing settings. Never include account data, wallpapers, keys or trust records in the checkout. Guest access also requires an owner-only secondary.json in Remote with distinct host and guest login fields. Restrict sharing to the guest service port.
 
-Delete chat clears the current transcript and draft on that device. Lemma does not archive chats. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access defaults to off.
+Delete chat clears the current transcript and draft on that device. Manage saved chats separately in Saved chats. Deleting memories leaves previously saved answers intact. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access defaults to off.
 
 ### Software updates
 
-Phase 7D.1 takes priority over conversation continuity. The 0.7.3 maintenance target introduces a direct upgrade from the 0.7.1 stable updater. See [release management](RELEASES.md) for signing, one-time authorization, iPhone installation, channel limits and rollback. An approved release changes only web UI and worker code. Each account starts on Stable.
+Phase 7D.1 ships before saved conversations. The 0.7.3 maintenance target introduces a direct upgrade from the 0.7.1 stable updater. See [release management](RELEASES.md) for signing, one-time authorization, iPhone installation, channel limits and rollback. An approved release changes only web UI and worker code. Each account starts on Stable.
 
 For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Software updates on the authorized phone. A managed account uses its independent recovery agent. Keep the previous tree under Remote/previous-*/app. Signed web releases preserve the installed public key. Existing accounts without the agent can use the local stable updater.
 
