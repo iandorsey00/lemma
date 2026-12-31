@@ -1,5 +1,7 @@
 # Lemma
 
+For an isolated signing guest, travel checks and disaster recovery start with [deployment](DEPLOYMENT.md).
+
 A friendly assistant with read-only access to local documents on macOS. Ask a question, then use the numbered passage references to check the answer. The controller supplies the references. The model can still misunderstand the evidence.
 
 ## Native Mac app

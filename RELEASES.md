@@ -1,5 +1,7 @@
 # Web release operations
 
+See [deployment order](DEPLOYMENT.md) and [offline rehearsal](REHEARSAL.md) before enabling updates for travel.
+
 ## Trust and scope
 
 The Mac builds from one configured GitHub repository over HTTPS. The paired phone controls the current account's web UI and Python worker. Schema 1 has no data migration. The updater never changes account preferences, models, libraries, pairing, native applications or Tailscale configuration. An approved release is executable code running as the account owner. Review it accordingly. Tests and local builds provide compatibility checks. The pinned Ed25519 key is the release authority.
