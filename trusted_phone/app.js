@@ -191,7 +191,7 @@ const channelNames={stable:tr('Stable','稳定版'),rc:tr('Release candidate','�
 const stages={
   idle:tr('Ready to check','可以检查更新'), checking:tr('Checking signed releases…','正在检查签名版本…'),
   available:tr('Update available','有可用更新'), awaiting:tr('Review before installing','请在安装前核对'),
-  current:tr('Up to date','已是最新版本'), downloading:tr('Downloading…','正在下载…'),
+  current:tr('Up to date','已是最新版本'), fetching:tr('Downloading…','正在下载…'), downloading:tr('Downloading…','正在下载…'),
   verifying:tr('Verifying signature…','正在验证签名…'), building:tr('Building on your Mac…','正在 Mac 上构建…'),
   testing:tr('Running tests…','正在运行测试…'), backing_up:tr('Preparing backup…','正在准备备份…'),
   installing:tr('Installing…','正在安装…'), restarting:tr('Restarting service…','正在重启服务…'),
@@ -240,6 +240,19 @@ function showSoftware(info){
   row(tr('Last successful update','上次成功更新'),date(info.last));
   row(tr('Health check','健康检查'),date(info.health));
   row(tr('Rollback version','回滚版本'),info.previous);
+  const check=value=>value?tr('Ready','正常'):tr('Check on Mac','请在 Mac 上检查');
+  row(tr('Worker health','服务健康状态'),check(info.ready));
+  if(info.failedAt)row(tr('Last failure','上次失败'),date(info.failedAt));
+  if(info.backupAt)row(tr('Last swap backup','上次替换备份'),date(info.backupAt));
+  if(info.pairingExpires)row(tr('Pair again before','请在此日期前重新配对'),date(info.pairingExpires));
+  if(info.agent!==undefined)row(tr('Recovery agent','恢复代理'),check(info.agent));
+  if(info.model!==undefined)row(tr('Chat model installed','聊天模型已安装'),check(info.model));
+  if(info.lowSpace)row(tr('Storage','存储空间'),tr('Free at least 2 GiB','请腾出至少 2 GiB'));
+  if(info.blocked){
+    el('progress').textContent=tr('Recovery unconfirmed. Check on Mac before retrying.','恢复未确认。请先在 Mac 上检查。');
+    el('channel').hidden=el('channelLabel').hidden=true;
+    return;
+  }
   const channel=el('channel');
   channel.hidden=el('channelLabel').hidden=false;
   channel.replaceChildren(...info.channels.map(v=>new Option(channelNames[v],v)));
