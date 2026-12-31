@@ -27,6 +27,7 @@ class Registry:
     def __init__(self, root):
         self.root = root
         self.path = root / "trust.json"
+        self.temporary = None
 
     @contextmanager
     def locked(self, write=False):
@@ -80,8 +81,12 @@ class Registry:
         with self.locked(True) as state:
             if generation and state.get("browser", {}).get("generation") != generation:
                 raise Rejected(401)
-            state.pop("browser", None)
+            prior = state.pop("browser", None)
             state.pop("invite", None)
+        # Release the registry lock before taking the job lock. Other processes
+        # are detected independently by the job watcher.
+        if prior and self.temporary:
+            self.temporary.revoke(prior["generation"])
 
     def set_access(self, generation, modes, *, expected_revision=None):
         """Local control only. Enrollment replaces the entire browser record."""
@@ -201,6 +206,7 @@ class Trusted:
                 with self.lock:
                     if self.live is None:
                         self.live = Temporary(self.registry.root)
+                        self.registry.temporary = self.live
                     reply = self.live.request(generation, revision, sources, guard, data)
             else:
                 store = Store(self.registry.root, "personal", rights, sources, guard)

@@ -495,80 +495,120 @@ class Store:
 
 
 class Temporary:
-    """One volatile, stateless generation per browser. No database or prior prompts."""
+    """One volatile job. Only signed browser polls renew an active generation."""
+    TTL = 60
+    CHECK = 0.5
+
     def __init__(self, root):
         self.root = root
         self.job = None
         self.lock = threading.Lock()
+        self.retired = {}
+
+    def _retire(self, key):
+        # Reject delayed starts within the signed request lifetime. No payloads.
+        self.retired[key] = time.monotonic() + 60
+        if len(self.retired) > 256:
+            del self.retired[next(iter(self.retired))]
+        if self.job and self.job["key"] == key:
+            self.job["disposed"].set()
+            self.job.update(answer="", refs=[], stamp=None)
+            self.job = None
+
+    def revoke(self, generation):
+        with self.lock:
+            if self.job and self.job["key"][0] == generation:
+                self._retire(self.job["key"])
+
+    def _valid(self, job, guard):
+        if self.job is not job:
+            return False
+        try:
+            with guard():
+                if time.monotonic() < job["deadline"]:
+                    return True
+        except Exception:
+            pass  # A missing or unreadable grant must also end retention.
+        self._retire(job["key"])
+        return False
+
+    def _watch(self, job, guard):
+        # Check even after inference finishes, or if a client disappears mid-stream.
+        while not job["disposed"].wait(self.CHECK):
+            with self.lock:
+                if not self._valid(job, guard):
+                    return
 
     def request(self, generation, revision, sources, guard, body):
         require(type(body) is dict)
         key = generation, revision, Store.token(body)
         op = body.get("op")
         with self.lock:
+            now = time.monotonic()
+            self.retired = {k: end for k, end in self.retired.items() if now < end}
+            if op in ("stop", "clear"):
+                self._retire(key)
+                return {"cleared": True} if op == "clear" else dict(status="stopped", answer="", refs=[])
+            require(op in ("start", "poll"))
+            if key in self.retired:
+                raise PermissionError
             if op == "start" and (not self.job or self.job["key"] != key):
                 mode = body.get("source", "")
                 if mode and mode not in sources:
                     raise PermissionError
-                if self.job and self.job["status"] == "generating" and self.job["key"][:2] == key[:2]:
-                    raise BlockingIOError
                 q = chat.ChatEndpoint.question(dict(action="chat", text=body.get("text")))
                 stamp = snapshot(self.root, mode)[0]
                 require("model" not in body)
                 plan = model.ModelPlan(body.get("preference", "quality"), q, documents=mode in chat.LIBRARIES)
-                self.job = dict(key=key, plan=plan, status="generating", answer="", refs=[], mode=mode, stamp=stamp)
+                with guard():
+                    if self.job:
+                        if (self.job["key"][:2] == key[:2] and self.job["status"] == "generating"
+                                and now < self.job["deadline"]):
+                            raise BlockingIOError
+                        self._retire(self.job["key"])
+                    self.job = dict(key=key, plan=plan, status="generating", answer="", refs=[], mode=mode,
+                                    stamp=stamp, deadline=now+self.TTL, disposed=threading.Event())
+                threading.Thread(target=self._watch, args=(self.job, guard), daemon=True).start()
                 threading.Thread(target=self.run, args=(self.job, q, guard), daemon=True).start()
             job = self.job
-            if not job or job["key"] != key:
+            if not job or job["key"] != key or not self._valid(job, guard):
                 raise PermissionError
-            if op == "clear":
-                self.job = None
-                return {"cleared": True}
-            if op == "stop":
-                job["status"] = "stopped"
-            require(op in ("start", "poll", "stop"))
-            if job["stamp"] != snapshot(self.root, job["mode"])[0]:
-                self.job = None
-                raise PermissionError
+            try:
+                if job["stamp"] != snapshot(self.root, job["mode"])[0]:
+                    raise PermissionError
+            except Exception:
+                self._retire(key)
+                raise
+            if op == "poll" and job["status"] == "generating":
+                job["deadline"] = now + self.TTL
             return dict(status=job["status"], answer=job["answer"], refs=job["refs"],
                         choice=job["plan"].choice)
 
     def run(self, job, q, guard):
         def cancelled():
-            try:
-                with guard():
-                    return self.job is not job or job["status"] != "generating"
-            except Exception:
-                return True
+            with self.lock:
+                return not self._valid(job, guard)
 
         def emit(piece):
-            if cancelled():
-                raise InterruptedError
-            job["answer"] += piece
-            require(len(job["answer"].encode()) <= 65536)
+            with self.lock:
+                if not self._valid(job, guard):
+                    raise InterruptedError
+                job["answer"] += piece
+                require(len(job["answer"].encode()) <= 65536)
 
         try:
             answer, refs = respond("personal", self.root, job["mode"], job["stamp"], q,
                                    [], job["plan"], emit, cancelled)
-            if not cancelled():
-                job.update(answer=answer, refs=refs, status="completed")
+            status = "completed"
         except Exception as exc:
-            if job["status"] == "generating":
-                job["status"] = ("unavailable" if isinstance(exc, model.Unavailable) else
-                                 "translation_failed" if isinstance(exc, conversation.TranslationError) else
-                                 "context_limit" if isinstance(exc, model.ContextLimit) else
-                                 "busy" if isinstance(exc, model.Overloaded) else "failed")
-        finally:
-            # Keep only an identity marker in the timer, never the cleared payload.
-            marker = object()
-            job["expiry"] = marker
-            def clear():
-                with self.lock:
-                    if self.job and self.job.get("expiry") is marker:
-                        self.job = None
-            timer = threading.Timer(60, clear)
-            timer.daemon = True
-            timer.start()
+            answer, refs = "", []
+            status = ("unavailable" if isinstance(exc, model.Unavailable) else
+                      "translation_failed" if isinstance(exc, conversation.TranslationError) else
+                      "context_limit" if isinstance(exc, model.ContextLimit) else
+                      "busy" if isinstance(exc, model.Overloaded) else "failed")
+        with self.lock:
+            if self._valid(job, guard):
+                job.update(answer=answer, refs=refs, status=status, deadline=time.monotonic()+self.TTL)
 
 
 if __name__ == "__main__":

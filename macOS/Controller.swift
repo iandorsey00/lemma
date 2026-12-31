@@ -204,6 +204,8 @@ final class Controller: ObservableObject {
   func stop() {
     guard waitingAnswer else { return }
     shutdown()
+    messages[messages.count - 1].answer = ""
+    messages[messages.count - 1].sources = []
     messages[messages.count - 1].notice = tr("Stopped. Conversation context reset.", "已停止，对话上下文已重置。")
   }
 

@@ -22,20 +22,42 @@ function stored(value){
     tx.onabort=()=>reject(tx.error);
   });
 }
-async function post(path,body,extra={}){
+async function post(path,body,extra={},keepalive=false){
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...extra},
-    body,cache:'no-store',credentials:'omit',redirect:'error'});
+    body,keepalive,cache:'no-store',credentials:'omit',redirect:'error'});
   if(!r.ok) throw new Error(String(r.status));
   return r.json();
 }
-async function signed(path,data){
+async function preparePost(path,data){
   const pair=key;
   const {nonce}=await post('/challenge','{}');
   const body=JSON.stringify(data);
   const bytes=utf8.encode(['Lemma/1',location.origin,path,nonce,body].join('\n'));
   const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,bytes);
-  return post(path,body,{'X-Lemma-Key':b64(await crypto.subtle.exportKey('raw',pair.publicKey)),
-    'X-Lemma-Nonce':nonce,'X-Lemma-Signature':b64(sig)});
+  const headers={'X-Lemma-Key':b64(await crypto.subtle.exportKey('raw',pair.publicKey)),
+    'X-Lemma-Nonce':nonce,'X-Lemma-Signature':b64(sig)};
+  return (keepalive=false)=>post(path,body,headers,keepalive);
+}
+async function signed(path,data){
+  return (await preparePost(path,data))();
+}
+const cleanupKey='lemma-pending-cleanup';
+let cleanupPost=null, liveReply=null;
+function rememberCleanup(token){
+  // Only an opaque job ID. A fresh browser signature is still required.
+  try{sessionStorage.setItem(cleanupKey,token)}catch{}
+}
+async function discard(token,op='clear'){
+  try{
+    await signed('/live',{op,token});
+    if(sessionStorage.getItem(cleanupKey)===token)sessionStorage.removeItem(cleanupKey);
+    return true;
+  }catch{return false}
+}
+function leavePage(){
+  // Hand the browser a ready-to-send request. Unload may interrupt signing.
+  if(cleanupPost)cleanupPost(true).catch(()=>{});
+  reset();
 }
 function reset(){
   clearState();grants=[];
@@ -106,6 +128,9 @@ async function resume(){
     key=await stored();
     if(!key)return invite('');
     const result=await signed('/resume',{});
+    let pending;
+    try{pending=sessionStorage.getItem(cleanupKey)}catch{}
+    if(pending&&id===view)await discard(pending);
     if(id===view)display(result);
   }catch(e){
     if(id!==view)return;
@@ -246,6 +271,7 @@ function clearState(){
   temporaryModel=defaultModel();
   el('models').open=false;
   el('models').hidden=true;
+  cleanupPost=null;liveReply=null;
   clearTimeout(timer);clearTimeout(listTimer);
   ++listSerial;++syncSerial;
   if(el('drawer').open)el('drawer').close();
@@ -282,7 +308,7 @@ function controls(){
   sendButton.disabled=el('question').disabled||running||submitting;
 }
 function temporary(){
-  if(lastTemporary)signed('/live',{op:'clear',token:lastTemporary}).catch(()=>{});
+  if(lastTemporary)discard(lastTemporary);
   ++view;
   clearState();
   el('log').replaceChildren();
@@ -504,7 +530,18 @@ el('archived').onchange=e=>{archive=e.target.checked;page=0;listChats()};
 el('find').oninput=()=>{el('matches').replaceChildren();page=0;clearTimeout(listTimer);++listSerial;listTimer=setTimeout(listChats,250)};
 el('stop').onclick=async()=>{
   try{
-    if(liveKey)await signed('/live',{op:'stop',token:liveKey});
+    if(liveKey){
+      const token=liveKey,id=++view;
+      liveKey=lastTemporary=cleanupPost=null;
+      liveReply?.replaceChildren();
+      if(liveReply)liveReply.textContent=strings.stopped;
+      liveReply=null;
+      controls();
+      statusMessage(strings.stopped);
+      if(!await discard(token,'stop')&&id===view){
+        statusMessage(tr('Stopped here. Mac cleanup unconfirmed.','本页已停止，尚未确认 Mac 清理状态。'));
+      }
+    }
     else if(selected&&timeline.length){
       await signed('/history',{op:'stop',id:selected.id,turn:timeline.at(-1).id});
       await syncChat();
@@ -513,11 +550,19 @@ el('stop').onclick=async()=>{
 };
 async function temporaryQuestion(text,source){
   const id=view, key=uid();
-  if(!legacyPackage)lastTemporary=key;
+  cleanupPost=null;
+  if(!legacyPackage){
+    lastTemporary=key;
+    rememberCleanup(key);
+    preparePost('/live',{op:'clear',token:key}).then(send=>{
+      if(id===view&&lastTemporary===key)cleanupPost=send;
+    }).catch(()=>{});
+  }
   liveKey=key;controls();
   const log=el('log');
   node('div',text,log,'user');
   const reply=node('div',undefined,log,'reply');
+  liveReply=reply;
   el('question').value='';
   el('mode').value='';
   statusMessage(strings.waiting);
@@ -559,7 +604,7 @@ async function temporaryQuestion(text,source){
       if(id!==view)return;
     }
   }catch(e){if(id===view)errorMessage(e)}
-  finally{if(id===view){liveKey=null;controls()}}
+  finally{if(id===view){liveKey=liveReply=null;controls()}}
 }
 el('chat').onsubmit=event=>{
   event.preventDefault();
@@ -580,12 +625,13 @@ el('end').onclick=async()=>{
   reset();
   try{
     await signed('/end',{});
+    try{sessionStorage.removeItem(cleanupKey)}catch{}
     await stored(null);
     key=null;
     invite(tr('This browser was revoked.','已取消此浏览器的配对。'));
   }catch{statusMessage(tr('Could not confirm revocation. Use the revoke command on your Mac.','无法确认是否已取消配对。请在 Mac 上运行 revoke 命令。'))}
 };
-window.addEventListener('pagehide',reset);
+window.addEventListener('pagehide',leavePage);
 window.addEventListener('pageshow',resume);
 
 el('clear').onclick=()=>{

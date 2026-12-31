@@ -230,6 +230,109 @@ class Saved(unittest.TestCase):
         self.assertIsNone(self.worker.live.job)
         self.assertFalse(self.store.path.exists())
 
+    def test_temporary_stop_fences_late_completion_and_overlapping_requests(self):
+        started, release, finished = threading.Event(), threading.Event(), threading.Event()
+        def slow(*args):
+            stream = model.ACTIVE_STREAM.get()
+            stream.write("Partial")
+            started.set()
+            release.wait(5)
+            try:
+                stream.write("late")
+            except InterruptedError:
+                finished.set()
+            return "late answer"
+        self.chat.side_effect = slow
+        first, second = token(), token()
+        def start(key):
+            return self.phone("/live", op="start", text="Example", token=key)
+        self.addCleanup(release.set)
+        start(first)
+        self.assertTrue(started.wait(2))
+        prior = self.worker.live.job
+        self.assertEqual(start(first)["answer"], "Partial")
+        with self.assertRaises(Rejected):
+            start(second)
+        stopped = self.phone("/live", op="stop", token=first)
+        self.assertEqual(stopped, dict(status="stopped", answer="", refs=[]))
+        self.assertIsNone(self.worker.live.job)
+        self.assertEqual(prior["answer"], "")
+        with self.assertRaises(Rejected):
+            self.phone("/live", op="poll", token=first)
+        with self.assertRaises(Rejected):
+            start(first)
+        self.chat.side_effect = None
+        start(second)
+        release.set()
+        self.assertTrue(finished.wait(2))
+        self.phone("/live", op="clear", token=first)
+        self.assertEqual(self.worker.live.job["key"][-1], second)
+        self.phone("/live", op="clear", token=second)
+        self.assertEqual(self.chat.call_count, 2)
+        self.assertFalse(self.store.path.exists())
+
+    def test_stale_start_after_clear_and_forget(self):
+        key = token()
+        self.phone("/live", op="clear", token=key)
+        with self.assertRaises(Rejected):
+            self.phone("/live", op="start", text="Example", token=key)
+        key = token()
+        self.phone("/live", op="start", text="Example", token=key)
+        job = self.worker.live.job
+        self.phone("/end")
+        self.assertIsNone(self.worker.live.job)
+        self.assertTrue(job["disposed"].is_set())
+        with self.assertRaises(Rejected):
+            self.phone("/live", op="poll", token=key)
+
+    def test_temporary_expiry_and_external_revocation_without_polls(self):
+        with patch.object(history.Temporary, "CHECK", .02):
+            for reason in ("disconnect", "external", "expired", "replacement"):
+                self.db.enroll(self.db.invite(), "device")
+                key = token()
+                self.phone("/live", op="start", text="Example", token=key)
+                job = self.worker.live.job
+                for _ in range(100):
+                    if job["status"] == "completed":
+                        break
+                    time.sleep(.01)
+                self.assertEqual(job["status"], "completed")
+                if reason == "disconnect":
+                    job["deadline"] = time.monotonic()-1
+                elif reason == "external":
+                    Registry(self.root).revoke()
+                elif reason == "replacement":
+                    self.db.enroll(self.db.invite(), "device")
+                else:
+                    with self.db.locked(True) as state:
+                        state["browser"]["until"] = time.time()-1
+                self.assertTrue(job["disposed"].wait(2), reason)
+                with self.worker.live.lock:
+                    self.assertIsNone(self.worker.live.job)
+                    self.assertEqual(job["answer"], "")
+                with self.assertRaises(Rejected):
+                    self.phone("/live", op="poll", token=key)
+
+    def test_disconnected_running_job_expires_and_cancels(self):
+        started, cancelled = threading.Event(), threading.Event()
+        def waiting(*args):
+            stream = model.ACTIVE_STREAM.get()
+            started.set()
+            for _ in range(200):
+                if stream.cancelled():
+                    cancelled.set()
+                    break
+                time.sleep(.01)
+            return "late"
+        self.chat.side_effect = waiting
+        with patch.object(history.Temporary, "CHECK", .02):
+            self.phone("/live", op="start", text="Example", token=token())
+            self.assertTrue(started.wait(2))
+            job = self.worker.live.job
+            job["deadline"] = time.monotonic()-1
+            self.assertTrue(cancelled.wait(2))
+            self.assertIsNone(self.worker.live.job)
+
     def test_revoked_sources_hide_all_history_surfaces(self):
         docs = self.root/"Documents"
         docs.mkdir(mode=0o700)
