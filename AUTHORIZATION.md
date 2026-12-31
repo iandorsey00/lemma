@@ -1,5 +1,7 @@
 # Authorizing a Lemma release from an iPhone
 
+For the reviewed guest layout, console-only setup, key-free passkey practice and restore procedure use [provisioning](PROVISIONING.md) and [recovery](RECOVERY.md). The kit keeps signing keys outside the state backup. Use its fixed private paths in place of the illustrative configuration below.
+
 ## Decision
 
 Use a **dedicated signing VM** on the existing Mac Studio, with a separate private HTTPS origin, an owner passkey and a repository-specific GitHub App. The phone authorizes a short-lived proposal. OpenSSH signs one annotated tag inside the VM. The publisher pushes only that object and verifies it again from GitHub. The paired Lemma browser makes a separate installation decision.

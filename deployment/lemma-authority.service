@@ -1,0 +1,35 @@
+[Unit]
+Description=Independent Lemma release authority
+ConditionPathExists=!/var/lib/lemma-signer/.lemma-authority/SUSPENDED
+After=network-online.target tailscaled.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+User=lemma-signer
+Group=lemma-signer
+WorkingDirectory=/opt/lemma-authority
+Environment=HOME=/var/lib/lemma-signer PATH=/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/usr/local/bin/node /opt/lemma-authority/preflight.mjs serve
+ExecStart=/usr/local/bin/node /opt/lemma-authority/server.mjs serve
+UMask=0077
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/lemma-signer/.lemma-authority
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LimitCORE=0
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

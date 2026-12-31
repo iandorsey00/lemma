@@ -1,0 +1,9 @@
+{
+  "origin": "https://SIGNER_HOST",
+  "login": "OWNER_LOGIN",
+  "appId": "APP_CLIENT_ID",
+  "installationId": 0,
+  "appKey": "/etc/lemma-authority/app.pem",
+  "signingKey": "/etc/lemma-authority/release",
+  "pin": "ssh-ed25519 PUBLIC_BLOB"
+}

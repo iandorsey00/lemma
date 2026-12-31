@@ -4,6 +4,7 @@ const zh = localStorage.getItem('locale') ? localStorage.getItem('locale') === '
 const tr = (en,cn) => zh ? cn : en;
 document.documentElement.lang = zh ? 'zh-Hans' : 'en';
 const labels = {
+  probe:tr('Test passkey without signing','测试通行密钥（不签名）'),
   title:tr('Release review','版本审核'),locale:tr('简体中文','English'),
   label:tr('Lemma pull request number','Lemma 拉取请求编号'),review:tr('Review','审核'),
   enroll:tr('Create signing passkey','创建授权通行密钥'),diff:tr('Review exact changes on GitHub ↗','在 GitHub 查看确切更改 ↗'),
@@ -99,16 +100,23 @@ for(const action of ['cancel','reject']){
     await historyList();
   });
 }
-el('approve').onclick=run(async()=>{
+async function assertionFor(request){
   const cred=await navigator.credentials.get({publicKey:{
-    challenge:bytes(review.challenge),userVerification:'required',timeout:90000,
-    rpId:location.hostname,allowCredentials:[{type:'public-key',id:bytes(review.credential)}]
+    challenge:bytes(request.challenge),userVerification:'required',timeout:90000,
+    rpId:location.hostname,allowCredentials:[{type:'public-key',id:bytes(request.credential)}]
   }});
   const r=cred.response;
+  return {id:cred.id,client:b64(r.clientDataJSON),auth:b64(r.authenticatorData),signature:b64(r.signature)};
+}
+el('probe').onclick=run(async()=>{
+  const result=await post('proof',await assertionFor(await post('probe')));
+  if(!result.verified)throw Error('Failed');
+  message(tr('Passkey verified. Nothing signed or published.','通行密钥已验证。未签名或发布。'));
+});
+el('approve').onclick=run(async()=>{
+  const assertion=await assertionFor(review);
   message(tr('Verifying, signing and checking publication…','正在验证、签名并核对发布结果…'));
-  const result=await post('approve',{digest:review.digest,assertion:{
-    id:cred.id,client:b64(r.clientDataJSON),auth:b64(r.authenticatorData),signature:b64(r.signature)
-  }});
+  const result=await post('approve',{digest:review.digest,assertion});
   el('proposal').hidden=true;
   el('controls').hidden=false;
   message(tr('Published ','已发布 ')+result.tag+' · '+result.id);
@@ -131,6 +139,11 @@ el('enroll').onclick=run(async()=>{
 });
 run(async()=>{
   const mode=await post('mode');
+  el('health').textContent=mode.practice ? tr('Practice only · Publishing disabled','仅供演练 · 已禁用发布') :
+    tr('Authority online','授权服务在线');
+  if(mode.pending)el('health').textContent+=tr(' · Review pending ',' · 待审核 ')+mode.pending;
+  el('approve').hidden=!!mode.practice;
+  el('probe').hidden=mode.suspended||mode.setup;
   if(mode.setup){el('enroll').hidden=false;return}
   if(mode.suspended)message(tr('Signing suspended','签名已暂停'));
   el('controls').hidden=mode.suspended;

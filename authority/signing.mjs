@@ -113,6 +113,8 @@ export class Authority {
       fsyncSync(fd);
     } finally { closeSync(fd); }
     renameSync(path,this.file);
+    const directory = openSync(this.root,'r');
+    try { fsyncSync(directory); } finally { closeSync(directory); }
   }
 
   guard(expires) {
@@ -174,7 +176,7 @@ export class Authority {
     } else {
       const raw = signTag(p,this.config.signingKey,this.clock());
       const id = verifyTag(dir,p,raw,this.config.pin);
-      this.state.tags[p.tag] = {id,raw,source:fingerprint({...p,created:0,expires:0})};
+      this.state.tags[p.tag] = {id,raw,manifest:p.manifest,manifestDigest:p.manifestDigest,source:fingerprint({...p,created:0,expires:0})};
       this.record('signed',p,id);
     }
     const signed = this.state.tags[p.tag];

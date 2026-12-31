@@ -23,6 +23,7 @@ def exercise(browser, language):
     config = {"origin": ORIGIN}
     challenge = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip("=")
     assertions = []
+    proofs = []
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
 
@@ -35,6 +36,11 @@ def exercise(browser, language):
             config.update(body)
         elif path == "mode":
             return request.fulfill(json={"setup": "credential" not in config})
+        elif path == "probe":
+            return request.fulfill(json={"credential": config["credential"], "challenge": challenge})
+        elif path == "proof":
+            proofs.append(body)
+            return request.fulfill(json={"verified": True})
         elif path == "history":
             return request.fulfill(json=[])
         elif path == "review":
@@ -54,6 +60,9 @@ def exercise(browser, language):
     page.click("#enroll")
     page.wait_for_selector("#enroll", state="hidden")
     page.reload()
+    page.click("#probe")
+    page.wait_for_function("document.querySelector('#status').textContent.length > 0")
+    assert len(proofs) == 1 and not assertions
     page.fill("#pr", "2")
     page.click("#review")
     page.wait_for_selector("#proposal")

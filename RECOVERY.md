@@ -1,0 +1,68 @@
+# Emergency card • save offline
+
+**Stop new approvals and installations.** Do not retry an uncertain publish or install. Verify the account, exact version and last event from another trusted device. Preserve records. Local chat remains independent of the signer.
+
+| Incident | First actions |
+|---|---|
+| Lost or stolen phone | From a trusted device remove it from Tailscale, use Find My Lost Mode, secure Apple account, passkeys, email and GitHub sessions. Suspend the GitHub App installation. Have a trusted person suspend the guest and revoke the Mac browser separately. A synced passkey can outlive the phone. |
+| Expired Safari pairing or lost passkey | Browser replacement requires local Mac pairing and a fresh update grant. Lost signing credential requires trusted guest console re-enrollment. Neither grants the other privilege. |
+| Publication interrupted | Check signer history and GitHub tag object and commit. If signed and unconfirmed, review unchanged inputs again. The journal reconciles the same signed object. If already verified, stop. On mismatch, missing history, changed CI or base, freeze and reconcile offline. Never replace a tag. |
+| Update interrupted | Reopen Software updates. Allow the 120-second health interval plus fallback interval and launch time. Confirm running version and heartbeat. If still unreachable check phone, tailnet and home connectivity before assuming the worker failed. Never submit a second install blindly. |
+| Bad but reachable worker | Use Review rollback, verify version, then confirm once and check health. Only an intact eligible previous version can be offered. If the candidate is untrusted, isolate it and restore locally. |
+| Signer offline | Published tags still work. Check guest power, host login, Tailscale expiry, time and network. No alternate unsigned path. Do not expose a temporary public endpoint. |
+| GitHub or key compromise | Disable App and credentials, revoke sessions and tokens, restrict access, suspend signer, block worker updates and inspect pinned refs and local audit copies. A compromised signing key requires local replacement of every affected pin and code review before reconnecting. Revoking an App cannot invalidate signed objects already in circulation. |
+
+**Guest console** from the reviewed kit. If the wizard cannot run, stop and disable the unit directly or power off the guest. Suspension cannot recall a request in flight.
+
+```sh
+sudo ./setup-release-authority.sh --suspend --owner-approved
+```
+
+**Owner Mac account** from a trusted installation. For a compromised worker disconnect it first and use clean local recovery tools.
+
+```zsh
+python3 -IB "$HOME/Library/Application Support/Lemma/Remote/app/remote_service.py" revoke
+```
+
+## Offline snapshots
+
+Use separately encrypted removable volumes with ownership enabled, for example APFS Encrypted on Mac and a LUKS volume on Linux. The tool copies plaintext **inside** the mounted volume. It provides no encryption itself. Stop writes and check that no job is pending. Keep two offline generations plus a pre-upgrade copy. Test read-back, then eject. Store a separately authenticated inventory hash outside each backup. SHA-256 detects damage and alone cannot authenticate a malicious replacement.
+
+Never include an entire home, VM disk, key directory, pairing file or repository. Keep private keys and tokens outside all selected directories including imported documents. The snapshot rejects links, common key extensions, PEM private markers and overwrites. No scanner detects every possible secret. Review content privately first. Use a new absolute destination outside the source home. Do not use an unencrypted temporary directory.
+
+**Mac**, quit desktop after saving work, avoid updates and document changes. Repeat independently per owner, never use another account's snapshot. Replace volume placeholders.
+
+```zsh
+./setup-release-authority.sh --backup account "/Volumes/ENCRYPTED/account-A"
+shasum -a 256 "/Volumes/ENCRYPTED/account-A/inventory"
+```
+
+```zsh
+./setup-release-authority.sh --restore account "/Volumes/ENCRYPTED/account-A" "/Volumes/ENCRYPTED/verify-A"
+```
+
+The account allowlist includes the local app bundle, worker and its public key, Recovery, recorded rollback tree, release state and events, approved Notes and Documents, profile, memories, settings and artwork. Preserve separately any original source documents and user-exported conversations under their own encrypted backup policy. Temporary chat has no saved transcript. Rebuild launchd jobs and pairing locally. Credentials, queue, Tailscale state and browser trust are intentionally excluded. Empty directories may require recreation with mode 700.
+
+**Guest**, stop the unit first. Use a separate guest-mounted encrypted volume private and writable to the signer. Run the reviewed snapshot script from a readable root-owned kit directory. No key material from /etc is included. Preserve the public App settings and reviewed ruleset export independently, excluding client secrets. Save the reviewed kit SHA and installed revision. Record the inventory hash independently.
+
+```sh
+sudo systemctl stop lemma-authority
+sudo -H -u lemma-signer ./setup-release-authority.sh --backup signer /mnt/ENCRYPTED/signer-A
+sudo -H -u lemma-signer sha256sum /mnt/ENCRYPTED/signer-A/inventory
+```
+
+```sh
+sudo -H -u lemma-signer ./setup-release-authority.sh --restore signer /mnt/ENCRYPTED/signer-A /mnt/ENCRYPTED/verify-A
+```
+
+Only private configuration with key **paths**, public credential, history including signed objects and approved manifests, suspension and revocations are selected. A restored signer is always staged suspended. No jobs, enrollment or service startup are performed. A failed copy without a verified marker is unusable. Never automatically trust an old credential or clear suspension by restoring an older backup.
+
+**High sensitivity** • Independently secure an offline encrypted release-key recovery copy, separate unlock material and public fingerprints under exclusive owner control. Test its custody on an isolated trusted machine. If non-exportable use provider recovery or plan pin migration. Keep App recovery separate, preferably issue a new App key and revoke the old one after testing. Never put either private key in an ordinary archive or cloud workspace.
+
+## Local restoration order
+
+1. Disconnect untrusted systems. Re-establish trusted firmware, patched OS, FileVault, owner access, clock and offline identities. After failed storage, rebuild a fresh VM and guest node. Retire the old tailnet identity. Never boot two copies of the same signer. Do not reuse a damaged VM disk.
+2. Compare independent inventory hashes and stage to fresh paths. Confirm owner, permissions, pin and exact known-good revision against trusted records. Use verified independent signed sources to rebuild code on replacement hardware. Test the staged worker self-test offline. Restore only selected private files into the matching account. For accidental deletion recover just the missing reviewed item. Preserve pre-existing data separately.
+3. For an interrupted worker, stop only the affected account's agents through launchctl bootout. Preserve Remote, both trees and interrupted-job. Reconcile the saved digest with the actual app and previous slot. Restore the verified good tree with its original release.pub and executable verifier. Never requeue the stale job. Archive the marker outside Remote, restore supervisor from reviewed code and fix the Python path. Load only the reconciled agents. If plists are missing follow [worker setup](README.md#trusted-safari-preview-macos-login-service) and reprovision updates. Do not rely on the existing updates-rc command to refresh an already installed supervisor.
+4. Confirm local chat, model, data, temporary defaults and denied cross-account access. Recreate Tailscale Serve privately and pair anew. Give no update grant until health and rollback are tested. For the first 0.7.1 swap use the saved manual backup if restart fails.
+5. Reinstall the guest from the independently verified kit. Restore reviewed history and configuration while stopped and suspended. Compare every signed or uncertain object with GitHub before proceeding. Reissue compromised App credentials. Archive the previous credential and enroll locally again if phone, origin or custody changed. Rehearse with disposable materials. Clear SUSPENDED at the trusted console only after owner review, then start and verify Test passkey. Review [rotation](AUTHORIZATION.md#audit-and-emergency-recovery) before resuming release privileges. Any uncertainty means stay suspended.

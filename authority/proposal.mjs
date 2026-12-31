@@ -125,14 +125,20 @@ export function inspect(dir, base, sha) {
 }
 
 export async function prepare(dir, pr, created = Math.floor(Date.now()/1000), api = github) {
+  return prepareFromRefs(dir,pr,created,api,() => {
+    git(dir,['fetch','--no-tags','--no-recurse-submodules',remote,'refs/pull/'+pr+'/head:refs/review/head',
+      'refs/heads/dev/instances:refs/review/base']);
+  });
+}
+
+export async function prepareFromRefs(dir, pr, created, api, fetchRefs) {
   requireThat(Number.isSafeInteger(pr) && pr > 0, 'Invalid PR');
   const pull = await api('/repos/'+repository+'/pulls/'+pr);
   requireThat(pull.number === pr && pull.state === 'open' && pull.base.ref === 'dev/instances' &&
     [pull.base,pull.head].every(ref => ref.repo.id === repoId && ref.repo.full_name === repository &&
       /^[0-9a-f]{40}$/.test(ref.sha)), 'Unexpected repository or branch');
   const sha = pull.head.sha, base = pull.base.sha;
-  git(dir,['fetch','--no-tags','--no-recurse-submodules',remote,'refs/pull/'+pr+'/head:refs/review/head',
-    'refs/heads/dev/instances:refs/review/base']);
+  fetchRefs();
   for (const [name,id] of [['base',base],['head',sha]]) {
     requireThat(git(dir,['rev-parse','refs/review/'+name]).toString().trim() === id, 'Source changed');
   }
