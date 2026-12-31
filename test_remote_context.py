@@ -1,3 +1,4 @@
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import subprocess
@@ -22,9 +23,11 @@ class RemoteContextTests(unittest.TestCase):
         self.profile = self.root / "Personal" / "user-profile.md"
         self.profile.parent.mkdir(mode=0o700)
         self.private(self.profile, "Likes sailing.")
-        self.enterContext(patch.object(conversation, "PROFILE", self.profile))
-        self.enterContext(patch("trusted.verify"))
-        self.chat = self.enterContext(patch("local_intelligence.chat", return_value="Answer"))
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.object(conversation, "PROFILE", self.profile))
+        stack.enter_context(patch("trusted.verify"))
+        self.chat = stack.enter_context(patch("local_intelligence.chat", return_value="Answer"))
         self.db = Registry(self.root)
         self.db.enroll(self.db.invite(), "browser")
         self.generation = self.db.check("browser")

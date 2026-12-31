@@ -14,8 +14,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-import remote_context
-from chat_contract import ChatEndpoint
+from chat_contract import CAPABILITIES, ChatEndpoint, context_answer
 from web_release import Offer
 from remote_chat import Rejected, Handler, unique
 
@@ -83,15 +82,17 @@ class Registry:
             state.pop("browser", None)
             state.pop("invite", None)
 
-    def set_access(self, generation, modes):
+    def set_access(self, generation, modes, *, expected_revision=None):
         """Local control only. Enrollment replaces the entire browser record."""
-        if not set(modes) <= set(remote_context.CAPABILITIES):
+        if not set(modes) <= set(CAPABILITIES):
             raise ValueError("Unknown access mode")
         with self.locked(True) as state:
             device = state.get("browser")
             if (not device or device["generation"] != generation
                     or time.time() >= device["until"]):
                 raise ValueError("Pairing changed or expired")
+            if expected_revision is not None and device.get("revision", "") != expected_revision:
+                raise ValueError("Permissions changed")
             device["access"] = sorted(set(modes))
             device["revision"] = secrets.token_hex(16)
 
@@ -102,7 +103,7 @@ class Registry:
                     or time.time() >= device["until"]):
                 raise Rejected(401)
             modes = device.get("access", [])
-            if type(modes) is not list or not set(modes) <= set(remote_context.CAPABILITIES):
+            if type(modes) is not list or not set(modes) <= set(CAPABILITIES):
                 raise Rejected()
             return modes, device.get("revision")
 
@@ -201,7 +202,7 @@ class Trusted:
                 if mode not in grant[0]:
                     raise Rejected()
                 question = ChatEndpoint.question({"action": "chat", "text": data["text"]})
-                reply = remote_context.answer(self.registry.root, mode, question)
+                reply = context_answer(self.registry.root, mode, question)
                 if self.registry.access(generation) != grant:
                     raise Rejected()
             elif path == "/updates":

@@ -17,7 +17,7 @@ cp -X identity.py local_intelligence.py conversation.py desktop.py documents.py 
 cp -X scripts/updater.py "$res/"
 mkdir -p "$res/scripts"
 cp -X scripts/updater.py "$res/scripts/"
-cp -X web_release.py "$res/"
+cp -X web_release.py remote_settings.py trusted.py remote_chat.py chat_contract.py "$res/"
 if [[ -n "${LEMMA_RELEASE_KEY:-}" ]]; then cp -X "$LEMMA_RELEASE_KEY" "$res/release.pub"; fi
 print -r -- "$python" > "$res/python-path"
 plutil -lint "$app/Contents/Info.plist"

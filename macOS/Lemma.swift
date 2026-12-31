@@ -89,6 +89,7 @@ struct Workspace: View {
       .appendingPathComponent(".config/local-intelligence/knowledge", isDirectory: true)
   }
 
+  @LocalState private var remoteVisible = false
   @LocalState private var deletingChat = false
   var sidebar: some View {
     VStack(alignment: .leading, spacing: 18) {
@@ -156,6 +157,11 @@ struct Workspace: View {
         Text(tr("Select a folder to ask about local files.", "选择文件夹后，就可以针对本地文件提问。")).font(.callout).foregroundStyle(.secondary)
       }
       Spacer()
+      if app.scope == "personal" {
+        Button { remoteVisible = true } label: {
+          Label(tr("Remote access…", "远程访问…"), systemImage: "iphone.gen3")
+        }.buttonStyle(.link)
+      }
       Button { updates.showing = true } label: {
         Label(updates.available.map { tr("Update to ", "更新至 ") + $0 } ?? tr("Updates…", "更新…"), systemImage: "arrow.down.circle")
       }.buttonStyle(.link)
@@ -294,6 +300,7 @@ struct Workspace: View {
     .onAppear { app.refreshIdentity() }
     .navigationTitle(app.assistantName).frame(minWidth: 820, minHeight: 560)
     .sheet(isPresented: $app.memoryVisible) { MemoryView(app: app) }
+    .sheet(isPresented: $remoteVisible) { RemoteAccessSheet() }
     .sheet(isPresented: $updates.showing) { UpdateSheet(updates: updates) }
     .task {
       while !Task.isCancelled {

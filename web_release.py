@@ -3,6 +3,7 @@ import fcntl
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -15,8 +16,27 @@ sys.path.insert(0, str(ROOT))
 from scripts import updater
 
 DATA = Path.home() / "Library/Application Support/Lemma/Remote"
-FILES = ("chat_contract conversation documents identity library_search local_intelligence "
-         "memory remote_context remote_chat remote_service trusted web_release").split()
+ASSETS = ("scripts/updater.py", "personality.md", "trusted_phone/index.html",
+          "trusted_phone/zh-Hans/index.html", "trusted_phone/app.js", "trusted_phone/style.css")
+
+
+def source(repo, relative):
+    path = repo / relative
+    if (path.resolve() != repo.resolve() / relative or not path.is_file()
+            or path.stat().st_size == 0):
+        raise ValueError("Invalid release file")
+    return path
+
+
+def modules(repo):
+    # Read only from the authenticated candidate checkout, never from the client.
+    names = source(repo, "web_modules.txt").read_text(encoding="ascii").splitlines()
+    if (not 1 <= len(names) <= 128 or len(set(names)) != len(names)
+            or not {"remote_service", "trusted", "web_release"} <= set(names)
+            or any(not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name)
+                   or name.startswith("test_") for name in names)):
+        raise ValueError("Invalid worker manifest")
+    return names
 
 
 def release(repo):
@@ -30,12 +50,14 @@ def release(repo):
 
 def package(repo, dest, key, verifier):
     dest.mkdir(mode=0o700)
-    for name in FILES:
-        shutil.copyfile(repo / (name+".py"), dest / (name+".py"))
-    (dest/"scripts").mkdir()
-    shutil.copyfile(repo/"scripts/updater.py", dest/"scripts/updater.py")
-    shutil.copyfile(repo/"personality.md", dest/"personality.md")
-    shutil.copytree(repo/"trusted_phone", dest/"trusted_phone")
+    files = [name + ".py" for name in modules(repo)]
+    for relative in [*files, *ASSETS]:
+        path = source(repo, relative)
+        target = dest / relative
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+        if target.suffix == ".py":
+            compile(target.read_bytes(), relative, "exec")
     shutil.copyfile(key, dest/"release.pub")
     shutil.copyfile(verifier, dest/"verify-browser")
     (dest/"verify-browser").chmod(0o700)

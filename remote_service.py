@@ -178,7 +178,7 @@ def main(command):
         install()
         command="pair"
     if command == "access":
-        from remote_context import CAPABILITIES
+        from chat_contract import CAPABILITIES
         with DB.locked() as state:
             device = state.get("browser", {})
             if device.get("until", 0) <= time.time():
