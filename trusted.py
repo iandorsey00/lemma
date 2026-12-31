@@ -104,6 +104,7 @@ class Trusted:
     def __init__(self, login, origin, name, endpoint, registry):
         self.login, self.origin, self.name = login, origin, name
         self.endpoint, self.registry = endpoint, registry
+        self.logo = None
         self.offer = Offer()
         self.nonces = {}
         self.lock = threading.Lock()
@@ -112,6 +113,8 @@ class Trusted:
 
     def welcome(self):
         result = {"name":self.name}
+        if self.logo:
+            result["logo"] = base64.b64encode(self.logo).decode("ascii")
         # Only an authenticated browser gets this fixed, private UI asset.
         image = self.registry.root / "wallpaper.jpg"
         if image.exists():

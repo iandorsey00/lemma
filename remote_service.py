@@ -71,6 +71,8 @@ def run():
         sys.exit("Tailscale binding changed.")
     session = Trusted(config["login"], config["origin"], assistant("personal").name,
                       local_chat("personal"), DB)
+    from identity import personal_logo
+    session.logo = personal_logo(HOME/".config/local-intelligence")
     import web_release
     original = web_release.installed(DATA)
     with Server(session, TrustedHandler, "trusted_phone") as server:

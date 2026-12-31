@@ -98,3 +98,30 @@ def load_identity(root: Path, scope="personal"):
     if result.language not in ("auto", "en", "zh-Hans") or type(result.showMark) is not bool:
         raise ValueError("Unknown instance preference")
     return result
+
+
+def personal_logo(root: Path):
+    """Optional fixed PNG, never a user-supplied path or executable plugin."""
+    if not load_identity(root).showMark:
+        return None
+    dirs = []
+    try:
+        dirs.append(private_directory(None, root))
+        dirs.append(private_directory(dirs[-1], "settings"))
+        if any(os.fstat(fd).st_mode & 0o077 for fd in dirs):
+            return None
+        fd = os.open("logo.png", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirs[-1])
+        with os.fdopen(fd, "rb") as file:
+            info = os.fstat(fd)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or info.st_nlink != 1 or info.st_mode & 0o077 or info.st_size > 1048576):
+                return None
+            data = file.read(1048577)
+            if (24 <= len(data) <= 1048576 and data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+                    and all(0 < int.from_bytes(data[i:i+4],"big") <= 1024 for i in (16,20))):
+                return data
+    except OSError:
+        return None
+    finally:
+        for fd in reversed(dirs):
+            os.close(fd)

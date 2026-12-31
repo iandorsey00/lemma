@@ -4,6 +4,7 @@ import SwiftUI
 struct ReplyView: View {
   let turn: Exchange
   let running: Bool
+  let personal: Bool
   @LocalState private var source: Passage?
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
@@ -14,7 +15,7 @@ struct ReplyView: View {
           .background(.quaternary.opacity(0.65), in: RoundedRectangle(cornerRadius: 17))
       }
       HStack {
-        if Appearance.showMark { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 23, height: 23) }
+        if personal { InstanceMark(size: 23) }
         Text(verbatim: turn.assistant).font(.headline)
         Spacer()
         if !turn.answer.isEmpty {
@@ -92,7 +93,7 @@ struct Workspace: View {
   var sidebar: some View {
     VStack(alignment: .leading, spacing: 18) {
       HStack(spacing: 10) {
-        if Appearance.showMark { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32) }
+        if app.scope == "personal" { InstanceMark(size: 32) }
         Text(app.assistantName).font(.system(size: 23, weight: .semibold)).tracking(-0.8)
           .lineLimit(1).minimumScaleFactor(0.65).help(app.assistantName)
       }
@@ -178,7 +179,7 @@ struct Workspace: View {
   var welcome: some View {
     VStack(spacing: 16) {
       Spacer()
-      if Appearance.showMark { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 62, height: 62) }
+      if app.scope == "personal" { InstanceMark(size: 62) }
       Text(app.research ? tr("What should I look for?", "想查找什么？") : tr("What’s on your mind?", "想聊点什么？"))
         .font(.system(size: 30, weight: .semibold)).tracking(-0.8)
       Text(
@@ -196,7 +197,7 @@ struct Workspace: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 30) {
           ForEach(app.messages) { turn in
-            ReplyView(turn: turn, running: app.busy && app.messages.last?.id == turn.id)
+            ReplyView(turn: turn, running: app.busy && app.messages.last?.id == turn.id, personal: app.scope == "personal")
           }
           Color.clear.frame(height: 1).id("bottom")
         }.frame(maxWidth: 740).padding(24).frame(maxWidth: .infinity)

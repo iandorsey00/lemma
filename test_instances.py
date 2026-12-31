@@ -113,3 +113,38 @@ class Instances(unittest.TestCase):
             with self.assertRaises(Rejected):
                 stage.call_args.args[2]()
             stage.assert_called_once()
+
+    def test_personal_logo(self):
+        import base64
+        folder=self.root/"settings"
+        folder.mkdir(mode=0o700)
+        config=folder/"personal.json"
+        config.touch(mode=0o600)
+        config.write_text('{"showMark":true}')
+        icon=folder/"logo.png"
+        icon.touch(mode=0o600)
+        pixel=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+        icon.write_bytes(pixel)
+        self.assertEqual(identity.personal_logo(self.root),pixel)
+        db=Registry(self.root)
+        worker=Trusted("test","https://example.invalid","Demo",Mock(),db)
+        worker.logo=identity.personal_logo(self.root)
+        self.assertNotIn("logo",worker.challenge())
+        with patch("trusted.verify"):
+            def resume():
+                return worker.signed("/resume",b"{}","browser","signature",worker.challenge()["nonce"])
+            with self.assertRaises(Rejected):
+                resume()
+            db.enroll(db.invite(),"browser")
+            self.assertEqual(base64.b64decode(resume()["logo"]),pixel)
+        icon.chmod(0o644)
+        self.assertIsNone(identity.personal_logo(self.root))
+        icon.chmod(0o600)
+        config.write_text('{"showMark":false}')
+        self.assertIsNone(identity.personal_logo(self.root))
+        config.write_text('{"showMark":true}')
+        icon.write_bytes(pixel[:16]+(1025).to_bytes(4,"big")+pixel[20:])
+        self.assertIsNone(identity.personal_logo(self.root))
+        icon.unlink()
+        icon.symlink_to(config)
+        self.assertIsNone(identity.personal_logo(self.root))

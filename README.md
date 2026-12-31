@@ -211,3 +211,7 @@ For web updates, provision the initial Remote/app using web_release.package with
 ## Remote development
 
 Use the development branch for Codex Cloud tasks. Run `sh scripts/check.sh` in a fresh checkout with Python 3.12 and Node 22. No setup downloads, model, secrets, real data or access to a Mac are required for Linux tests. GitHub Actions also builds the native application and runs isolated controller tests on macOS. Review changes before merging. Only a maintainer with the offline signing key should publish a release.
+
+### Portable instance artwork
+
+An instance uses data only. Starting in 0.7.1 the optional owner-only settings/logo.png accompanies settings/personal.json. Use a square PNG up to 1024 pixels on each side and 1 MiB. Enable showMark to display it in Personal on Mac and in trusted chat after successful pairing or resume. Work and the initial pairing page omit personal marks. Restart both clients after changing the files. Keep installed settings and art outside the checkout. Code updates leave both files in place. Maintain backwards compatibility with the four settings fields when evolving this interface.

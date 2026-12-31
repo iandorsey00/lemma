@@ -40,6 +40,8 @@ async function signed(path,data){
 function reset(){
   ++view;
   el('tools').hidden=true;
+  el('logo').hidden=true;
+  el('logo').removeAttribute('src');
   el('wall').hidden=true;
   el('wall').removeAttribute('src');
   document.body.classList.remove('themed');
@@ -58,6 +60,10 @@ function invite(message){
 function display(reply){
   el('name').textContent=reply.name;
   el('tools').hidden=false;
+  if(reply.logo){
+    el('logo').src='data:image/png;base64,'+reply.logo;
+    el('logo').hidden=false;
+  }
   if(reply.wallpaper){
     el('wall').src='data:image/jpeg;base64,'+reply.wallpaper;
     el('wall').hidden=false;

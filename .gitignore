@@ -45,3 +45,6 @@ Remote/
 Backups/
 knowledge/
 .envrc
+
+# Optional instance art
+logo.png
