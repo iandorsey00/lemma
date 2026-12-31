@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>私人聊天</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<img id="wall" alt="" hidden>
+<header><strong id="name">私人聊天</strong><button id="end" hidden>取消配对</button></header>
+<main>
+<section id="pairing" hidden>
+<h1>与 Mac 配对</h1>
+<p>请使用 Safari 普通浏览窗口，输入 Mac 终端显示的 10 位配对码。配对最长有效期为 180 天，可随时取消。</p>
+<form id="pair"><label for="code">一次性配对码</label>
+<input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="10" pattern="[0-9]{10}" required>
+<button>连接</button></form>
+<p>仅限个人聊天。每个问题独立回答，无法访问已保存的记忆、文件或工作空间。</p>
+</section>
+<section id="log" hidden aria-label="对话" aria-live="polite"></section>
+</main>
+<footer><div id="status" role="status">正在验证浏览器…</div>
+<form id="chat" hidden>
+<textarea id="question" rows="2" aria-label="问题" placeholder="想聊点什么？" maxlength="1000" required></textarea>
+<button>发送</button></form>
+<nav id="tools" hidden><button id="clear">删除对话</button><button id="update">检查更新</button></nav>
+<small id="note">Lemma · 私密连接</small>
+</footer>
+</body></html>

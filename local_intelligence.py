@@ -16,7 +16,7 @@ import unicodedata
 from identity import ACTIVE_IDENTITY
 from conversation import assistant, profile, prompt, research_turn
 from library_search import Index, collect
-from memory import Memory, COMMANDS, records
+from memory import relevant, Memory, COMMANDS, records
 
 MODEL = "qwen3.5:9b"
 CHAT_MODEL = "qwen3.5:27b"
@@ -296,7 +296,7 @@ def answer(
     }:
         return (
             "你好！很高兴见到你。"
-            if "你好" in question
+            if "你好" in question or ACTIVE_IDENTITY.get().language == "zh-Hans"
             else "Hi! I’m ready when you are."
         )
     if not question.strip() or len(question.encode()) > 1000:
@@ -309,6 +309,8 @@ def answer(
             if p not in matches:
                 matches.append(p)
     if not matches:
+        if ACTIVE_IDENTITY.get().language == "zh-Hans":
+            return "没有找到相关段落。试试输入文件名或文档中的一句话。"
         return "I couldn't find a matching passage. Try a filename or a phrase from the document."
     payload = dict(question=question, history=history[-2:], evidence=[])
     if shared:
@@ -482,8 +484,9 @@ def interaction(fd, args):
                     )
                 else:
                     payload = dict(question=q, history=history[-2:])
-                    if saved:
-                        payload["saved_memories"] = records(saved)
+                    selected_items = relevant(saved, q)
+                    if selected_items:
+                        payload["saved_memories"] = records(selected_items)
                     if prefs:
                         payload["preferences"] = prefs
                     reply = clean_reply(chat(prompt(brief=args.brief), payload))

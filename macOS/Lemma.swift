@@ -1,28 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct Mark: View {
-  var body: some View {
-    Canvas { c, size in
-      let k = size.width / 100
-      c.scaleBy(x: k, y: k)
-      c.fill(
-        Path(roundedRect: CGRect(x: 0, y: 0, width: 100, height: 100), cornerRadius: 24),
-        with: .color(Color(red: 0.085, green: 0.105, blue: 0.11)))
-      var a = Path()
-      a.addLines([
-        CGPoint(x: 13, y: 78), CGPoint(x: 42, y: 21), CGPoint(x: 58, y: 21), CGPoint(x: 87, y: 78),
-        CGPoint(x: 69, y: 78), CGPoint(x: 50, y: 40), CGPoint(x: 31, y: 78),
-      ])
-      a.closeSubpath()
-      c.fill(a, with: .color(.white))
-      c.fill(
-        Path(ellipseIn: CGRect(x: 42, y: 62, width: 16, height: 16)),
-        with: .color(Color(red: 0.76, green: 0.98, blue: 0.32)))
-    }.aspectRatio(1, contentMode: .fit)
-  }
-}
-
 struct ReplyView: View {
   let turn: Exchange
   let running: Bool
@@ -36,7 +14,7 @@ struct ReplyView: View {
           .background(.quaternary.opacity(0.65), in: RoundedRectangle(cornerRadius: 17))
       }
       HStack {
-        Mark().frame(width: 23, height: 23)
+        if Appearance.showMark { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 23, height: 23) }
         Text(verbatim: turn.assistant).font(.headline)
         Spacer()
         if !turn.answer.isEmpty {
@@ -46,13 +24,13 @@ struct ReplyView: View {
           } label: {
             Image(systemName: "doc.on.doc")
           }
-          .buttonStyle(.plain).foregroundStyle(.secondary).help("Copy answer")
+          .buttonStyle(.plain).foregroundStyle(.secondary).help(tr("Copy answer", "复制回答"))
         }
       }
       if running && turn.answer.isEmpty {
         HStack {
           ProgressView().controlSize(.small)
-          Text("Waiting for local model…").foregroundStyle(.secondary)
+          Text(tr("Waiting for local model…", "正在等待本地模型回复…")).foregroundStyle(.secondary)
         }
       } else {
         Text(formatted(turn.answer)).textSelection(.enabled).lineSpacing(5).fixedSize(
@@ -60,7 +38,7 @@ struct ReplyView: View {
       }
       if !turn.notice.isEmpty { Text(turn.notice).font(.callout).foregroundStyle(.secondary) }
       if !turn.sources.isEmpty {
-        DisclosureGroup("Sources (\(turn.sources.count))") {
+        DisclosureGroup(tr("Sources (\(turn.sources.count))", "来源（\(turn.sources.count)）")) {
           ForEach(turn.sources) { item in
             Button("[\(item.id)]  " + item.source) { source = item }
               .buttonStyle(.link).frame(maxWidth: .infinity, alignment: .leading).padding(
@@ -74,7 +52,7 @@ struct ReplyView: View {
         HStack {
           Text(item.source).font(.headline)
           Spacer()
-          Button("Done") { source = nil }.keyboardShortcut(.cancelAction)
+          Button(tr("Done", "完成")) { source = nil }.keyboardShortcut(.cancelAction)
         }
         ScrollView {
           Text(verbatim: item.text).textSelection(.enabled).lineSpacing(4).frame(
@@ -97,6 +75,7 @@ struct ReplyView: View {
 
 struct Workspace: View {
   @ObservedObject var app: Controller
+  @ObservedObject var updates: Updates
   @FocusState private var focused: Bool
   @LocalState private var columns: NavigationSplitViewVisibility = .all
   private let models = ["qwen3.5:27b", "qwen3.5:9b"]
@@ -104,69 +83,108 @@ struct Workspace: View {
     name == models[0] ? "Qwen 3.5 · 27B" : "Qwen 3.5 · 9B"
   }
 
+  private var knowledge: URL {
+    FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".config/local-intelligence/knowledge", isDirectory: true)
+  }
+
+  @LocalState private var deletingChat = false
   var sidebar: some View {
     VStack(alignment: .leading, spacing: 18) {
       HStack(spacing: 10) {
-        Mark().frame(width: 32, height: 32)
+        if Appearance.showMark { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32) }
         Text(app.assistantName).font(.system(size: 23, weight: .semibold)).tracking(-0.8)
           .lineLimit(1).minimumScaleFactor(0.65).help(app.assistantName)
       }
-      Picker("Scope", selection: Binding(get: { app.scope }, set: { app.setScope($0) })) {
-        Text("Personal").tag("personal")
-        Text("Work").tag("work")
+      Picker(tr("Scope", "使用场景"), selection: Binding(get: { app.scope }, set: { app.setScope($0) })) {
+        Text(tr("Personal", "个人")).tag("personal")
+        Text(tr("Work", "工作")).tag("work")
       }.labelsHidden().pickerStyle(.segmented)
       Button {
         app.newChat()
         focused = true
       } label: {
-        Label("New chat", systemImage: "square.and.pencil").frame(
+        Label(tr("New chat", "新对话"), systemImage: "square.and.pencil").frame(
           maxWidth: .infinity, alignment: .leading)
       }.keyboardShortcut("n").controlSize(.large)
+      if !app.messages.isEmpty || !app.draft.isEmpty {
+        Button(role: .destructive) { deletingChat = true } label: {
+          Label(tr("Delete chat", "删除对话"), systemImage: "trash")
+        }.alert(tr("Delete this chat and draft?", "删除本次对话和草稿？"), isPresented: $deletingChat) {
+          Button(tr("Delete", "删除"), role: .destructive) { app.newChat() }
+          Button(tr("Cancel", "取消"), role: .cancel) {}
+        } message: { Text(tr("Saved memories stay in place.", "已保存的记忆将保留。")) }
+      }
       Button {
         app.memoryVisible = true
       } label: {
-        Label("Memory", systemImage: "brain.head.profile").padding(.horizontal, 8)
+        Label(tr("Memory", "记忆"), systemImage: "brain.head.profile").padding(.horizontal, 8)
       }.buttonStyle(.plain).keyboardShortcut("m", modifiers: [.command, .shift])
+      if app.scope == "personal", FileManager.default.fileExists(atPath: knowledge.path) {
+        Button {
+          app.shutdown()
+          app.folder = knowledge
+          app.recursive = false
+          app.research = true
+          app.error = nil
+          focused = true
+        } label: {
+          Label(tr("My knowledge", "我的知识库"), systemImage: "books.vertical").padding(.horizontal, 8)
+        }.buttonStyle(.plain).help(tr("Use your private notes in Documents mode", "在文档模式下使用私人笔记"))
+      }
       Divider()
-      Text("Documents").font(.headline).foregroundStyle(.secondary)
+      Text(tr("Documents", "文档")).font(.headline).foregroundStyle(.secondary)
       Button {
         app.chooseFolder()
       } label: {
-        Label(app.folder?.lastPathComponent ?? "Choose folder…", systemImage: "folder")
+        Label(app.folder?.lastPathComponent ?? tr("Choose folder…", "选择文件夹…"), systemImage: "folder")
           .lineLimit(1).truncationMode(.middle)
-      }.keyboardShortcut("o").help(app.folder?.path ?? "Choose a folder")
+      }.keyboardShortcut("o").help(app.folder?.path ?? tr("Choose a folder", "选择文件夹"))
       if app.folder != nil {
-        Toggle("Include subfolders", isOn: $app.recursive)
-        Toggle("Semantic search", isOn: $app.semantic)
-        Button("Disconnect folder") {
+        Toggle(tr("Include subfolders", "包含子文件夹"), isOn: $app.recursive)
+        Toggle(tr("Semantic search", "语义搜索"), isOn: $app.semantic)
+        Button(tr("Disconnect folder", "断开文件夹连接")) {
           app.shutdown()
           app.folder = nil
           app.research = false
         }
         .buttonStyle(.link)
-        Text("Read-only access. New chat refreshes the folder.").font(.caption).foregroundStyle(
+        Text(tr("Read-only access. New chat refreshes the folder.", "仅可读取。新建对话时会刷新文件夹。")).font(.caption).foregroundStyle(
           .secondary)
       } else {
-        Text("Select a folder to ask about local files.").font(.callout).foregroundStyle(.secondary)
+        Text(tr("Select a folder to ask about local files.", "选择文件夹后，就可以针对本地文件提问。")).font(.callout).foregroundStyle(.secondary)
       }
       Spacer()
-      Label("Local Ollama", systemImage: "desktopcomputer").font(.callout).foregroundStyle(
-        .secondary)
+      Button { updates.showing = true } label: {
+        Label(updates.available.map { tr("Update to ", "更新至 ") + $0 } ?? tr("Updates…", "更新…"), systemImage: "arrow.down.circle")
+      }.buttonStyle(.link)
+      HStack(spacing: 6) {
+        Text(tr("Local Ollama", "本地 Ollama"))
+        Spacer()
+        Link(destination: URL(string: "https://github.com/iandorsey00/lemma")!) {
+          HStack(spacing: 3) {
+            Text("Lemma")
+            Image(systemName: "arrow.up.right").font(.system(size: 9))
+          }
+        }.buttonStyle(.plain).help(tr("View Lemma on GitHub", "在 GitHub 上查看 Lemma"))
+      }.font(.caption).foregroundStyle(.secondary)
     }
     .padding(18).frame(maxWidth: .infinity, alignment: .leading)
     .navigationSplitViewColumnWidth(min: 205, ideal: 232, max: 300).disabled(app.busy)
   }
 
+  var wallpaper: NSImage? { app.scope == "personal" ? Wallpaper.image : nil }
+
   var welcome: some View {
     VStack(spacing: 16) {
       Spacer()
-      Mark().frame(width: 62, height: 62)
-      Text(app.research ? "What should I look for?" : "What’s on your mind?")
+      if Appearance.showMark { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 62, height: 62) }
+      Text(app.research ? tr("What should I look for?", "想查找什么？") : tr("What’s on your mind?", "想聊点什么？"))
         .font(.system(size: 30, weight: .semibold)).tracking(-0.8)
       Text(
         app.research
-          ? "Search in " + (app.folder?.lastPathComponent ?? "a folder")
-          : "Chat stays on this Mac. Save what matters in Memory."
+          ? tr("Search in ", "搜索范围：") + (app.folder?.lastPathComponent ?? tr("a folder", "文件夹"))
+          : tr("Chat stays on this Mac. Save what matters in Memory.", "对话保留在这台 Mac 上。重要的内容可以保存到记忆中。")
       )
       .foregroundStyle(.secondary).multilineTextAlignment(.center)
       Spacer()
@@ -194,7 +212,7 @@ struct Workspace: View {
       }
       VStack(alignment: .leading, spacing: 12) {
         TextField(
-          app.research ? "Ask about these documents…" : "Message your assistant…", text: $app.draft,
+          app.research ? tr("Ask about these documents…", "针对这些文档提问…") : tr("Message your assistant…", "想聊点什么？"), text: $app.draft,
           axis: .vertical
         )
         .textFieldStyle(.plain).font(.system(size: 16)).lineLimit(1...7)
@@ -210,13 +228,13 @@ struct Workspace: View {
             focused = true
           } label: {
             Label(
-              app.research ? "Documents" : "Chat",
+              app.research ? tr("Documents", "文档") : tr("Chat", "聊天"),
               systemImage: app.research ? "doc.text.magnifyingglass" : "bubble.left")
           }.buttonStyle(.bordered).disabled(app.busy)
-            .help("Switch between conversation and folder research")
+            .help(tr("Switch between conversation and folder research", "切换聊天和文档模式"))
           Spacer()
           if app.draft.utf8.count > 900 {
-            Text("\(app.draft.utf8.count)/1000 bytes").font(.caption)
+            Text(tr("\(app.draft.utf8.count)/1000 bytes", "\(app.draft.utf8.count)/1000 字节")).font(.caption)
               .foregroundStyle(app.draft.utf8.count > 1000 ? Color.red : Color.secondary)
           }
           if app.busy {
@@ -225,14 +243,14 @@ struct Workspace: View {
             } label: {
               Image(systemName: "stop.circle.fill").font(.system(size: 30))
             }
-            .buttonStyle(.plain).keyboardShortcut(.escape, modifiers: []).help("Stop response")
+            .buttonStyle(.plain).keyboardShortcut(.escape, modifiers: []).help(tr("Stop response", "停止回答"))
           } else {
             Button {
               app.ask()
             } label: {
               Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
             }
-            .buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command).help("Send")
+            .buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command).help(tr("Send", "发送"))
             .disabled(
               app.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || app.draft.utf8.count > 1000)
@@ -242,8 +260,10 @@ struct Workspace: View {
       .padding(15).background(.background, in: RoundedRectangle(cornerRadius: 20))
       .overlay(RoundedRectangle(cornerRadius: 20).stroke(.primary.opacity(0.15)))
       .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
-      Text("Return to send   ·   Shift-Return for a new line   ·   Esc to stop")
-        .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+      Text(tr("Return to send   ·   Shift-Return for a new line   ·   Esc to stop", "回车发送   ·   Shift + 回车换行   ·   Esc 停止"))
+        .font(.caption).foregroundStyle(.secondary)
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(.regularMaterial, in: Capsule()).frame(maxWidth: .infinity)
     }.frame(maxWidth: 740).padding(.horizontal, 24).padding(.bottom, 16)
   }
 
@@ -252,20 +272,34 @@ struct Workspace: View {
       sidebar
     } detail: {
       VStack(spacing: 0) {
-        if app.messages.isEmpty { welcome } else { transcript }
+        if app.messages.isEmpty && wallpaper != nil && !app.research {
+          Spacer()
+        } else if app.messages.isEmpty { welcome } else { transcript }
         composer
+      }
+      .background {
+        if let image = wallpaper {
+          PersonalBackdrop(image: image, reading: !app.messages.isEmpty || app.research)
+        }
       }
       .toolbar {
         ToolbarItem(placement: .principal) {
-          Picker("Model", selection: $app.model) {
+          Picker(tr("Model", "模型"), selection: $app.model) {
             ForEach(models, id: \.self) { m in Text(modelLabel(m)).tag(m) }
           }.labelsHidden().pickerStyle(.menu).fixedSize().disabled(app.busy)
         }
       }
     }
     .onAppear { app.refreshIdentity() }
-    .navigationTitle("Lemma").frame(minWidth: 820, minHeight: 560)
+    .navigationTitle(app.assistantName).frame(minWidth: 820, minHeight: 560)
     .sheet(isPresented: $app.memoryVisible) { MemoryView(app: app) }
+    .sheet(isPresented: $updates.showing) { UpdateSheet(updates: updates) }
+    .task {
+      while !Task.isCancelled {
+        updates.automaticCheck()
+        do { try await Task.sleep(for: .seconds(1800)) } catch { return }
+      }
+    }
     .onAppear { focused = true }
     .onDisappear { app.shutdown() }
   }
@@ -273,11 +307,18 @@ struct Workspace: View {
 
 @main
 struct LemmaApp: App {
+  @StateObject private var updates = Updates()
   @StateObject private var controller = Controller()
   var body: some Scene {
-    Window("Lemma", id: "main") { Workspace(app: controller) }
+    Window(Text(verbatim: controller.assistantName), id: "main") { Workspace(app: controller, updates: updates) }
       .defaultSize(width: 1080, height: 730)
       .windowToolbarStyle(.unified)
+      .commands {
+        CommandGroup(after: .appInfo) {
+          Button(tr("Check for Updates…", "检查更新…")) { updates.showing = true; updates.check() }
+            .disabled(controller.busy || controller.memoryVisible || updates.installing)
+        }
+      }
   }
 }
 

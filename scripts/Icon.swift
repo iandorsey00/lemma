@@ -17,23 +17,34 @@ for size in [16, 32, 128, 256, 512] {
     let ctx = CGContext(
       data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0,
       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    ctx.translateBy(x: 0, y: CGFloat(n))
-    ctx.scaleBy(x: CGFloat(n) / 120, y: -CGFloat(n) / 120)
-    ctx.translateBy(x: 10, y: 10)
-    ctx.addPath(
-      CGPath(
-        roundedRect: CGRect(x: 0, y: 0, width: 100, height: 100), cornerWidth: 23, cornerHeight: 23,
-        transform: nil))
-    ctx.setFillColor(red: 0.085, green: 0.105, blue: 0.11, alpha: 1)
+    let side = CGFloat(n) * 0.824
+    let offset = (CGFloat(n) - side) / 2
+    let rect = CGRect(x:offset,y:offset,width:side,height:side)
+    ctx.addPath(CGPath(roundedRect:rect,cornerWidth:side*0.225,cornerHeight:side*0.225,transform:nil))
+    ctx.clip()
+    ctx.translateBy(x:offset,y:offset)
+    ctx.scaleBy(x:side/100,y:side/100)
+    let colors = [CGColor(red:0.06, green:0.04, blue:0.54, alpha:1),
+                  CGColor(red:0.26, green:0.23, blue:0.99, alpha:1)] as CFArray
+    let sky = CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:colors,locations:nil)!
+    ctx.drawLinearGradient(sky,start:.zero,end:CGPoint(x:80,y:100),options:.drawsAfterEndLocation)
+    // Rounded vertical stroke and foot with a folded corner.
+    ctx.setFillColor(gray:1,alpha:1)
+    ctx.move(to:CGPoint(x:23,y:18))
+    ctx.addLine(to:CGPoint(x:23,y:65))
+    ctx.addQuadCurve(to:CGPoint(x:41,y:83),control:CGPoint(x:23,y:83))
+    ctx.addLine(to:CGPoint(x:45,y:83))
+    ctx.addLine(to:CGPoint(x:45,y:39))
+    ctx.addLine(to:CGPoint(x:77,y:39))
+    ctx.addQuadCurve(to:CGPoint(x:56,y:18),control:CGPoint(x:77,y:18))
+    ctx.closePath()
     ctx.fillPath()
-    ctx.setFillColor(gray: 1, alpha: 1)
-    ctx.addLines(between: [
-      CGPoint(x: 13, y: 78), CGPoint(x: 42, y: 21), CGPoint(x: 58, y: 21), CGPoint(x: 87, y: 78),
-      CGPoint(x: 69, y: 78), CGPoint(x: 50, y: 40), CGPoint(x: 31, y: 78),
-    ])
+    ctx.setFillColor(red:0.26,green:1,blue:0.74,alpha:1)
+    ctx.move(to:CGPoint(x:23,y:18))
+    ctx.addLine(to:CGPoint(x:61,y:18))
+    ctx.addQuadCurve(to:CGPoint(x:83,y:48),control:CGPoint(x:83,y:18))
+    ctx.addCurve(to:CGPoint(x:23,y:18),control1:CGPoint(x:62,y:46),control2:CGPoint(x:68,y:23))
     ctx.fillPath()
-    ctx.setFillColor(red: 0.76, green: 0.98, blue: 0.32, alpha: 1)
-    ctx.fillEllipse(in: CGRect(x: 42, y: 62, width: 16, height: 16))
     let buffer = NSMutableData()
     let dest = CGImageDestinationCreateWithData(buffer, "public.png" as CFString, 1, nil)!
     CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)

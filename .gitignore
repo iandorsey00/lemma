@@ -33,3 +33,15 @@ settings/
 *.db
 *.xcuserstate
 xcuserdata/
+verify-browser
+
+# Runtime instance data
+wallpaper.*
+*.pub
+*.icns
+*.tgz
+*.local
+Remote/
+Backups/
+knowledge/
+.envrc

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Private chat</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<img id="wall" alt="" hidden>
+<header><strong id="name">Private chat</strong><button id="end" hidden>Forget browser</button></header>
+<main>
+<section id="pairing" hidden>
+<h1>Pair with your Mac</h1>
+<p>Enter the 10 digits shown in Terminal. Use regular Safari. This browser stays trusted for up to 180 days, or until revoked.</p>
+<form id="pair"><label for="code">One-time code</label>
+<input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="10" pattern="[0-9]{10}" required>
+<button>Connect</button></form>
+<p>Personal chat only. Each question stands alone. Saved memories, files and Work are unavailable.</p>
+</section>
+<section id="log" hidden aria-label="Conversation" aria-live="polite"></section>
+</main>
+<footer><div id="status" role="status">Checking this browser…</div>
+<form id="chat" hidden>
+<textarea id="question" rows="2" aria-label="Question" placeholder="Ask a question…" maxlength="1000" required></textarea>
+<button>Send</button></form>
+<nav id="tools" hidden><button id="clear">Delete chat</button><button id="update">Check for updates</button></nav>
+<small id="note">Lemma · Private connection</small>
+</footer>
+</body></html>

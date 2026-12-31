@@ -69,7 +69,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(
             model.call_args.args[1], {"question": "work question", "history": []}
         )
-        self.assertEqual(self.send("memories", scope="work"), [{"memories": []}])
+        self.assertEqual(self.send("memories", scope="work"), [{"revision": 0, "memories": []}])
 
     @patch("local_intelligence.chat", return_value="OK")
     def test_document_visibility(self, model):
@@ -111,3 +111,32 @@ class DesktopTests(unittest.TestCase):
         self.assertIn("counterargument", model.call_args.args[0])
         self.assertEqual(self.send(text="hello", scope="work")[-1]["assistant"], "Assistant")
         self.assertNotIn("River", str(model.call_args.args))
+
+    @patch("local_intelligence.chat", return_value="OK")
+    def test_topic_privacy(self, model):
+        entry = dict(text="May enjoy sailing", docs=False, kind="interest",
+                     source="inferred", topics=["boat", "帆船"])
+        path = self.root / "memory-personal.json"
+        path.touch(mode=0o600)
+        path.write_text(json.dumps(dict(revision=1, items={"1": entry})))
+        self.assertEqual(self.send("memories")[0]["memories"][0]["source"], "inferred")
+        for question in ("BOAT?", "你喜欢帆船吗"):
+            self.send(text=question)
+            record = model.call_args.args[1]["saved_memories"][0]
+            self.assertEqual(record["source"], "inferred")
+            self.assertNotIn("topics", record)
+        self.send(text="boathouse")
+        self.assertNotIn("saved_memories", model.call_args.args[1])
+        self.send(text="boat", scope="work")
+        self.assertNotIn("sailing", str(model.call_args))
+        self.send("correct", key="1", text="I enjoy sailing")
+        self.send(text="boat")
+        self.assertEqual(model.call_args.args[1]["saved_memories"][0]["source"], "user")
+        self.send(text="gardening")
+        self.assertNotIn("saved_memories", model.call_args.args[1])
+
+    def test_invalid_topics_and_provenance(self):
+        from memory import validate
+        for extra in (dict(source="maybe"), dict(topics=[]), dict(topics=[""]), dict(topics="x")):
+            with self.assertRaises(ValueError):
+                validate(dict(revision=1, items={"1": dict(text="Test", docs=False, **extra)}))

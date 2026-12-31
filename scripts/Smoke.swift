@@ -38,6 +38,15 @@ import Foundation
     app.update("forget", id: "1") {}
     try await wait(app)
     precondition(app.facts.isEmpty)
+    app.update("add", id: "", text: "Erase me") {}
+    try await wait(app)
+    app.draft = "Discard draft"
+    app.deleteMemories()
+    try await wait(app)
+    precondition(app.facts.isEmpty && app.draft.isEmpty)
+    app.memories()
+    try await wait(app)
+    precondition(app.facts.isEmpty)
     print("Native controller and isolated memory passed.")
     do {
       let settings = home.appendingPathComponent(".config/local-intelligence/settings")

@@ -13,6 +13,9 @@ class Identity:
     name: str = "Assistant"
     personality: str = "friendly"
 
+    language: str = "auto"
+    showMark: bool = False
+
     def instruction(self):
         tone = {
             "friendly": "Be warm, conversational and direct.",
@@ -81,7 +84,7 @@ def load_identity(root: Path, scope="personal"):
         obj = json.loads(data.decode("utf-8"), object_pairs_hook=unique_fields)
     except (ValueError, RecursionError):
         raise ValueError("Invalid settings JSON") from None
-    if not isinstance(obj, dict) or set(obj) - {"name", "personality"}:
+    if not isinstance(obj, dict) or set(obj) - {"name", "personality", "language", "showMark"}:
         raise ValueError("Unknown assistant setting")
     result = Identity(**obj)
     name = result.name
@@ -92,4 +95,6 @@ def load_identity(root: Path, scope="personal"):
         raise ValueError("Invalid assistant name")
     if result.personality not in ("friendly", "concise", "analytical"):
         raise ValueError("Unknown personality")
+    if result.language not in ("auto", "en", "zh-Hans") or type(result.showMark) is not bool:
+        raise ValueError("Unknown instance preference")
     return result

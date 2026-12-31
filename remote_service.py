@@ -1,0 +1,210 @@
+"""User LaunchAgent and local-only pairing controls for Lemma."""
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from remote_chat import Server, server_identity, assistant, local_chat
+from trusted import Registry, Trusted, TrustedHandler
+
+HOME = Path.home()
+DATA = HOME / "Library/Application Support/Lemma/Remote"
+LABEL = "local.intelligence.remote"
+PLIST = HOME / "Library/LaunchAgents" / (LABEL + ".plist")
+DOMAIN = "gui/" + str(os.getuid())
+JOB = DOMAIN + "/" + LABEL
+DB = Registry(DATA)
+FLAG = DATA / "ready"
+
+
+def query(ts, *args):
+    return json.loads(subprocess.check_output([ts,*args,"--json"], timeout=10,
+                                              stderr=subprocess.DEVNULL))
+
+
+def secondary():
+    path = DATA / "secondary.json"
+    if not os.path.lexists(path):
+        return None
+    info = path.lstat()
+    if (path.is_symlink() or not path.is_file() or info.st_uid != os.getuid()
+            or info.st_nlink != 1 or info.st_mode & 0o077):
+        raise ValueError("Unsafe guest settings")
+    cfg = json.loads(path.read_text())
+    if set(cfg) != {"host", "guest"} or cfg["host"] == cfg["guest"]:
+        raise ValueError("Distinct logins required")
+    for value in cfg.values():
+        if not value.isascii() or not value.isprintable() or "@" not in value or " " in value:
+            raise ValueError("Expected a login email")
+    return cfg
+
+
+def preflight(ts=None):
+    ts = ts or shutil.which("tailscale") or "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    info = query(ts, "status")
+    login, origin = server_identity(info)
+    config = query(ts, "serve", "status") or {}
+    other = secondary()
+    port = "8444" if other else "8443"
+    if other and other["host"] != login:
+        sys.exit("Wrong Mac Tailscale identity. Do not switch the host login.")
+    if config.get("AllowFunnel") or port in (config.get("TCP") or {}):
+        sys.exit("Stop Phase 6A with Control-C first. Check for other Serve or Funnel settings.")
+    if other:
+        return dict(ts=ts, login=other["guest"], origin=origin.rsplit(":",1)[0]+":8444",
+                    node=info["Self"]["ID"], host=login, port="8444")
+    return dict(ts=ts, login=login, origin=origin, node=info["Self"]["ID"])
+
+
+def run():
+    FLAG.unlink(missing_ok=True)
+    with DB.locked() as state:
+        config = state["binding"]
+    if config != preflight(config["ts"]):
+        sys.exit("Tailscale binding changed.")
+    session = Trusted(config["login"], config["origin"], assistant("personal").name,
+                      local_chat("personal"), DB)
+    import web_release
+    original = web_release.installed(DATA)
+    with Server(session, TrustedHandler, "trusted_phone") as server:
+        if assistant("personal").language == "zh-Hans":
+            server.assets["/"] = ((ROOT/"trusted_phone/zh-Hans/index.html").read_bytes(), "text/html")
+        server.timeout = 0.5
+        for sig in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP):
+            signal.signal(sig, lambda *_: session.ended.set())
+        child = subprocess.Popen([config["ts"],"serve","--https="+config.get("port","8443"),
+                                  f"http://127.0.0.1:{server.server_port}"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            check_at = time.monotonic()+2
+            while not session.ended.is_set() and child.poll() is None:
+                if not session.busy.locked() and web_release.installed(DATA) != original:
+                    # launchd KeepAlive restarts the service on the new code.
+                    time.sleep(1)
+                    break
+                if time.monotonic() >= check_at:
+                    info = query(config["ts"],"status")
+                    if (server_identity(info) != (config.get("host",session.login),
+                                                  session.origin.rsplit(":",1)[0]+":8443")
+                            or info["Self"]["ID"] != config["node"]):
+                        break
+                    FLAG.write_text(str(os.getpid()))
+                    check_at = time.monotonic()+20
+                server.handle_request()
+        finally:
+            session.ended.set()
+            FLAG.unlink(missing_ok=True)
+            if child.poll() is None:
+                child.send_signal(signal.SIGINT)
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.terminate()
+
+
+def ctl(*args):
+    return subprocess.run(["/bin/launchctl",*args],check=True,stdout=subprocess.DEVNULL)
+
+
+def running():
+    try:
+        if abs(time.time()-FLAG.stat().st_mtime)>45:
+            return False
+        os.kill(int(FLAG.read_text()),0)
+        return True
+    except (OSError,ValueError):
+        return False
+
+
+def plist():
+    return dict(Label=LABEL, ProgramArguments=[sys.executable,"-IB",str(ROOT/"remote_service.py"),"run"],
+                EnvironmentVariables=dict(HOME=str(HOME),PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"),
+                RunAtLoad=True,KeepAlive=True,ThrottleInterval=20,Umask=0o077,
+                StandardOutPath="/dev/null",StandardErrorPath="/dev/null")
+
+
+def install():
+    if ROOT != DATA / "app" or os.path.lexists(PLIST):
+        sys.exit("Expected a new, private Remote/app installation.")
+    binding = preflight()
+    with DB.locked(True) as state:
+        if state.get("binding",binding)!=binding:
+            sys.exit("Refusing to switch Tailscale identities.")
+        state["binding"]=binding
+    PLIST.parent.mkdir(exist_ok=True)
+    with PLIST.open("xb") as f:
+        plistlib.dump(plist(), f)
+    try:
+        ctl("bootstrap",DOMAIN,str(PLIST))
+    except Exception:
+        PLIST.unlink()
+        raise
+    for _ in range(35):
+        if running():
+            return
+        time.sleep(1)
+    sys.exit("Agent installed but not ready. Check Tailscale and macOS Login Items, then run status.")
+
+
+def main(command):
+    os.umask(0o077)
+    if command=="self-test":
+        for asset in ("index.html","zh-Hans/index.html","app.js","style.css"):
+            if not (ROOT/"trusted_phone"/asset).read_bytes():
+                raise ValueError("Missing asset")
+        return
+    if command=="run":
+        return run()
+    if command=="preflight":
+        preflight()
+        print("Tailscale identity and available port checked.")
+        return
+    if command=="check-chat":
+        reply=local_chat("personal").handle({"action":"chat","text":"Reply with the word Ready."})
+        if not reply["answer"].strip():
+            sys.exit("Check local Ollama.")
+        print("Local 27B chat replied.")
+        return
+    if command=="install":
+        install()
+        command="pair"
+    if command=="revoke":
+        DB.revoke()
+        print("Browser access revoked. Pending codes cancelled.")
+    elif command=="stop":
+        DB.revoke()
+        ctl("bootout",JOB)
+        PLIST.unlink()
+        print("Browser revoked and login agent removed. Private app copy retained.")
+    elif command=="start":
+        install()
+        print("Started. Use pair to authorize a browser.")
+    elif command in ("status","pair"):
+        with DB.locked() as state:
+            host=state["binding"]["origin"]
+            browser=state.get("browser",{})
+        print("Agent:", "running" if running() else "not ready")
+        print("Browser:", "trusted until "+time.strftime("%Y-%m-%d",time.localtime(browser["until"]))
+              if browser.get("until",0)>time.time() else "none")
+        if command=="pair":
+            if not running():
+                sys.exit("Wait for the Mac agent and Tailscale, then retry.")
+            print("Keep this output private. Pairing replaces the previous browser.")
+            print("Open in regular Safari:",host)
+            print("One-time code (5 minutes):",DB.invite())
+    else:
+        sys.exit("Use status, pair, revoke, stop or start.")
+
+
+if __name__=="__main__":
+    try:
+        main(sys.argv[1] if len(sys.argv)==2 else "")
+    except (OSError,KeyError,ValueError,subprocess.SubprocessError):
+        sys.exit("Remote service unavailable. Check Tailscale, the agent and local permissions.")

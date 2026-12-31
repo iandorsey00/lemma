@@ -7,7 +7,7 @@ struct Passage: Decodable, Identifiable {
 }
 
 struct Fact: Decodable, Identifiable {
-  let id, text, kind: String
+  let id, text, kind, source: String
   let docs: Bool
 }
 
@@ -15,6 +15,7 @@ struct Event: Decodable {
   let assistant, delta, answer, error, notice: String?
   let sources: [Passage]?
   let memories: [Fact]?
+  let revision: Int?
 }
 
 struct Exchange: Identifiable {
@@ -82,7 +83,7 @@ final class Controller: ObservableObject {
           self.receive(event)
         }
         if let self, self.generation == tag {
-          self.fail("The local controller closed. Try again or rebuild with Python 3.10+.")
+          self.fail(tr("The local controller closed. Try again or rebuild with Python 3.10+.", "本地控制程序已退出。请重试或使用 Python 3.10 及以上版本重新构建。"))
         }
       } catch {
         if let self, self.generation == tag { self.fail(error.localizedDescription) }
@@ -143,6 +144,7 @@ final class Controller: ObservableObject {
       busy = false
     } else if let records = event.memories {
       facts = records
+      memoryRevision = event.revision
       writing = false
       busy = false
       let callback = onSaved
@@ -188,7 +190,7 @@ final class Controller: ObservableObject {
   func stop() {
     guard waitingAnswer else { return }
     shutdown()
-    messages[messages.count - 1].notice = "Stopped. Conversation context reset."
+    messages[messages.count - 1].notice = tr("Stopped. Conversation context reset.", "已停止，对话上下文已重置。")
   }
 
   func newChat() {
@@ -220,8 +222,8 @@ final class Controller: ObservableObject {
     panel.canChooseFiles = false
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
-    panel.prompt = "Choose folder"
-    panel.message = "Lemma will read supported documents when you ask in Documents mode."
+    panel.prompt = tr("Choose folder", "选择文件夹")
+    panel.message = tr("Lemma will read supported documents when you ask in Documents mode.", "在文档模式下提问时，Lemma 会读取支持的文档。")
     if panel.runModal() == .OK, let url = panel.url {
       shutdown()
       folder = url
@@ -229,6 +231,14 @@ final class Controller: ObservableObject {
       research = true
       error = nil
     }
+  }
+
+  private var memoryRevision: Int?
+  func deleteMemories() {
+    guard !busy, let revision = memoryRevision else { return }
+    writing = true
+    onSaved = { [weak self] in self?.newChat() }
+    submit(["action":"deleteMemories", "confirm":scope, "revision":revision])
   }
 
   func memories() {

@@ -74,7 +74,7 @@ Enter these commands at the **You ›** prompt. Only the exact lines you ask to 
 
 Use the ID shown by `/memories`. IDs may skip numbers. Corrections and deletions clear recent conversation context. Other open sessions check for changes on their next question. In-flight replies, terminal scrollback, backups, the manual profile and source documents are separate.
 
-All matching saved items are included with each relevant local chat request. Only items marked for research reach interactive document answers. They are never used for embeddings. Standalone query, ask, search, list and read ignore personal memory. Use `chat --no-memory --no-profile` to omit saved facts and profile text. Assistant settings still apply.
+If a memory has an optional list of `topics`, it appears in general chat only when the current question matches a keyword or phrase. Untagged memories remain available on every turn. Editing a memory retains its topic filter and marks it as user saved. Optional `source` values are `confirmed`, `inferred`, or `user`. An inference is a hypothesis. These labels describe the statement independently of its category. Document sharing is controlled separately by the research checkbox. Only items marked for research reach interactive document answers. They are never used for embeddings. Standalone query, ask, search, list and read ignore personal memory. Use `chat --no-memory --no-profile` to omit saved facts and profile text. Assistant settings still apply.
 
 Memory is plain UTF-8 JSON in `~/.config/local-intelligence/memory-personal.json` or `memory-work.json`, created on first save with owner-only file permissions. Keep secrets out. Each scope allows up to 50 entries or 4,096 UTF-8 bytes of text total, with 512 bytes per entry. Malformed or overly permissive stores are rejected. If needed use `--no-memory` while investigating.
 
@@ -146,3 +146,68 @@ python3 -B local_intelligence.py . chat --semantic --model qwen3.5:27b --timings
 Timing starts before retrieval and includes any model loading. The first measurement is time to the first visible answer text, excluding hidden thinking and the prompt label. The second is time to the completion event. Streaming lets you read while generation continues. It does not increase model throughput.
 
 To repeat the two-turn 27B trial, run `python3 -B stream_trial.py /tmp/local-intelligence-trial-1.jsonl` with a new output filename. It displays the answers and writes timing data only. It uses the benchmark's fictional project and roadmap inputs with interactive settings and no document retrieval. The first turn can include model loading.
+
+## Mac updates
+
+Use Lemma → Check for Updates or open Updates in the sidebar. Daily checks are off by default. When enabled, they run while the main window is open. Checks use HTTPS to list public version tags at github.com/iandorsey00/lemma. They do not send chat data. GitHub sees ordinary network metadata. Only stable vMAJOR.MINOR.PATCH tags qualify. Availability is based on the tag name. Installation requires a valid SSH signature from your pinned release key.
+
+For a local build, set LEMMA_RELEASE_KEY to a trusted Ed25519 public key file before running the build script. Without a pinned key only checking is available. Install the app in ~/Applications. The installer needs Xcode tools, Git, OpenSSH and the original Python installation. After approval it verifies the tag before checkout, runs offline tests, builds locally, checks the bundle identity and version, signs locally, backs up the previous app in ~/Library/Application Support/Lemma/Backups and restarts. Save any draft first. Updates leave the development checkout untouched.
+
+Maintainers should bump both version fields in macOS/Info.plist, review the commit and use an SSH-signed annotated Git tag matching the short version. Keep the signing key outside the repository. Signing a release authorizes its code to run on machines that trust this key.
+
+## Private Safari chat preview
+
+Run this from the source checkout on the Mac hosting Ollama. This preview is independent of the desktop app. It starts only when you run it. No administrator access or router port forwarding is needed.
+
+1. Install Tailscale on macOS and iOS. Use the same personal Tailscale login on both devices. Use an untagged phone. Before enabling HTTPS, check the Mac's Tailscale machine name. The certificate transparency log will include that name and the tailnet DNS suffix. Choose a neutral name.
+2. Start Ollama locally with the chat model installed. Keep Ollama bound to loopback. Confirm that your tailnet permits the phone to reach this Mac on TCP 8443. Do not enable Funnel.
+3. In the checkout run `python3 -IB remote_chat.py start`. Follow Tailscale's Serve approval link if shown. If the code expires, stop with Control-C and start again.
+4. Open the exact HTTPS address printed on the Mac in Safari. Do not bypass a certificate warning. Enter the ten digits within five minutes. Keep the code, URL and Terminal output private. Test cellular access with Wi-Fi off.
+5. Keep this tab, the Mac terminal and the private network active. The Mac needs to stay awake. End session on the phone or Control-C on the Mac revokes the current session. After a reload, close the old session on the Mac and restart for a fresh code.
+
+### Access boundaries
+
+Only run this in the intended macOS account. Other local software can imitate a proxy header. A one-time code is therefore required as well. One session accepts one paired browser, with up to five pairing attempts and a 12-hour maximum after pairing. The browser holds a bearer token in page memory. Pairing identifies a browser session, not a hardware device. Keep the phone locked when unattended. A second macOS account must run its own worker separately. Only one foreground worker on port 8443 is supported.
+
+Only the Personal assistant name and tone are used. Each question is independent, up to 1,000 UTF-8 bytes. No transcript is written by this preview. No saved memories, profile, documents, shell commands, model selection or Work access are available through it. The phone displays prior turns until the tab closes. Revocation does not erase text already displayed on another device. The Mac and Ollama remain trusted. Test with a non-sensitive question first.
+
+Run `LEMMA_LOOPBACK_TEST=1 python3 -B -m unittest test_remote_chat` to check the local HTTP flow with a fictional answer before starting Tailscale.
+
+## Trusted Safari preview (macOS login service)
+
+The optional per-user LaunchAgent runs a private copy of the remote chat worker while the macOS user is logged in. Quit the foreground preview first. The primary account uses 8443. A separately configured guest account uses 8444. Keep the Mac awake with Tailscale and Ollama running. After a cold boot, sign in to macOS. The service does not unlock the Mac, start Ollama or change power settings.
+
+The initial install checks the current Tailscale user, origin and Mac node ID. The service rechecks them on startup and periodically. Use the same untagged personal Tailscale login on your phone. Do not enable Funnel. Only trust your own Mac and browser. The proxy identity header alone is insufficient. A local process can imitate proxy headers. Pair only on the HTTPS origin shown by the Mac. Do not share the pairing output.
+
+Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Chat cannot use files or memories. A paired browser can also request a signed update.
+
+From the Mac use the installed control script with one of these commands:
+
+```zsh
+python3 -IB "$HOME/Library/Application Support/Lemma/Remote/app/remote_service.py" status
+```
+
+Replace status with pair for another code, revoke to cancel all trust and pending codes, stop to revoke and remove the login agent, or start to reinstall the agent. The phone's Forget browser button revokes that key. On a lost phone also remove the device in Tailscale. A Mac update or Python path change may require reinstalling the worker. This preview runs separately from desktop updates.
+
+For a developer installation on macOS, copy the reviewed source tree without Git history into the owner-only Remote/app directory above. Compile scripts/VerifyBrowser.swift as verify-browser there with xcrun swiftc. Run remote_service.py install from that directory. The private parent Remote must have mode 700. Run the test suite with LEMMA_LOOPBACK_TEST=1 to include loopback HTTP checks. The Web Crypto test requires Node and a compiled verifier.
+
+## Instances and updates
+
+Lemma is the shared application. An instance is a private settings record in a macOS account. It loads no third-party code. Use the account’s existing owner-only settings folder under ~/.config/local-intelligence. The personal.json and work.json records accept four optional fields.
+
+| Field | Values |
+|---|---|
+| name | Assistant name, up to 32 characters |
+| personality | friendly, concise or analytical |
+| language | auto, en or zh-Hans |
+| showMark | Boolean, off by default |
+
+The personal record controls the Mac interface and the trusted phone interface. Each scope chooses its own reply preferences. The optional owner-only wallpaper.jpg lives beside the settings directory. Keep a separate copy in the private Remote directory for paired phones. Restart after changing settings. Never include account data, wallpapers, keys or trust records in the checkout. Guest access also requires an owner-only secondary.json in Remote with distinct host and guest login fields. Restrict sharing to the guest service port.
+
+Delete chat clears the current transcript and draft on that device. Lemma does not archive chats. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access remains disabled.
+
+For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Check web updates in the Mac Updates sheet or Check for updates in the paired web chat. Confirm a specific version. The worker checks the signed Git tag and package version, runs tests, retains the previous code under Remote/previous-*/app and replaces only Remote/app. Reload the phone after the login service restarts. A failure after restart may require manual recovery. Keep the account logged in. No remote shell or signing key is needed. A listing alone does not authenticate a release.
+
+## Remote development
+
+Use the development branch for Codex Cloud tasks. Run `sh scripts/check.sh` in a fresh checkout with Python 3.12 and Node 22. No setup downloads, model, secrets, real data or access to a Mac are required for Linux tests. GitHub Actions also builds the native application and runs isolated controller tests on macOS. Review changes before merging. Only a maintainer with the offline signing key should publish a release.

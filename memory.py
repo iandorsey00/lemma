@@ -34,6 +34,8 @@ def valid_text(text):
 def validate(data):
     if not isinstance(data, dict) or set(data) != {"revision", "items"}:
         raise ValueError("Unexpected memory format.")
+    if len(json.dumps(data, ensure_ascii=False, indent=2).encode()) > 32768:
+        raise ValueError("Memory file too large.")
     rev, items = data["revision"], data["items"]
     if type(rev) is not int or rev < 0 or not isinstance(items, dict):
         raise ValueError("Invalid memory version.")
@@ -43,7 +45,12 @@ def validate(data):
             or not key.isdecimal()
             or not 0 < int(key) <= rev
             or not isinstance(item, dict)
-            or set(item) not in ({"text", "docs"}, {"text", "docs", "kind"})
+            or not {"text", "docs"} <= set(item) <= {"text", "docs", "kind", "source", "topics"}
+            or item.get("source", "user") not in ("user", "confirmed", "inferred")
+            or ("topics" in item and (
+                not isinstance(item["topics"], list) or not 1 <= len(item["topics"]) <= 24
+                or not all(valid_text(t) and len(t) <= 48 for t in item["topics"])
+            ))
             or (
                 "kind" in item
                 and (not isinstance(item["kind"], str) or item["kind"] not in KINDS)
@@ -73,6 +80,19 @@ def category(item):
     return "unclassified", "unknown"
 
 
+def relevant(items, question):
+    """Filter tagged entries only. Keep legacy, untagged memories available."""
+    query = question.casefold()
+    def matches(topic):
+        term = topic.casefold()
+        if term.isascii():
+            return re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", query)
+        return term in query
+    return [item for item in items if "topics" not in item or any(
+        matches(t) for t in item["topics"]
+    )]
+
+
 def records(items, research=False):
     result = []
     for item in items:
@@ -80,7 +100,7 @@ def records(items, research=False):
             continue
         kind, origin = category(item)
         result.append(
-            dict(text=item["text"], source="user", kind=kind, category_source=origin)
+            dict(text=item["text"], source=item.get("source", "user"), kind=kind, category_source=origin)
         )
     return result
 
@@ -122,11 +142,17 @@ class Memory:
             items = self.load()["items"]
             return (
                 "\n".join(
-                    f"{key} [{'chat + docs' if v['docs'] else 'chat'}] {v['text']} ({category(v)[0]}, {category(v)[1]})"
+                    f"{key} [{'chat + docs' if v['docs'] else 'chat'}] {v['text']} ({category(v)[0]}, category: {category(v)[1]}, source: {v.get('source','user')})"
                     for key, v in items.items()
                 )
                 or "No saved memories."
             )
+        return self._write(command, rest)
+
+    def clear(self, expected):
+        return self._write(None, "", expected)
+
+    def _write(self, command, rest, expected=None):
         conversation.check_parent(self.root)
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Lock the directory so replacing the JSON inode cannot bypass the lock.
@@ -136,7 +162,12 @@ class Memory:
             data = self.load()
             items = data["items"]
             data["revision"] += 1
-            if command in ("/remember", "/remember-docs"):
+            if command is None:
+                if type(expected) is not int or expected != data["revision"] - 1:
+                    raise ValueError("Memories changed. Reopen Memory to review them.")
+                items.clear()
+                message = "Deleted saved memories."
+            elif command in ("/remember", "/remember-docs"):
                 key = str(data["revision"])
                 label, sep, body = rest.strip().partition(":")
                 typed = sep and label in KINDS
@@ -167,8 +198,10 @@ class Memory:
                     message = f"Forgot {key}."
                 else:
                     items[key]["text"] = text.strip()
+                    # An explicit correction replaces the old assertion but retains the topic filter.
+                    items[key].pop("source", None)
                     message = f"Updated {key}. Sharing unchanged."
-            if command != "/forget" and not valid_text(items[key]["text"]):
+            if command not in (None, "/forget") and not valid_text(items[key]["text"]):
                 raise ValueError("Enter one printable line of 1–512 UTF-8 bytes.")
             validate(data)
             with tempfile.NamedTemporaryFile(

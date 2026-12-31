@@ -12,10 +12,23 @@ import local_intelligence
 from identity import ACTIVE_IDENTITY
 from conversation import assistant, profile, prompt
 from library_search import Index, collect
-from memory import Memory, KINDS, category, records
+from memory import relevant, Memory, KINDS, category, records
 
 
 def emit(**event):
+    if "error" in event:
+        try:
+            if assistant("personal").language == "zh-Hans":
+                event["error"] = {
+                    "Ollama is offline. Start the local service and try again.": "Ollama 未运行。请启动本地服务后重试。",
+                    "No readable documents found. Check the folder and file types.": "没有可读取的文档，请检查文件夹和文件类型。",
+                    "Questions must be 1–1,000 UTF-8 bytes.": "问题长度需为 1 到 1000 个 UTF-8 字节。",
+                    "Memories changed. Reopen Memory to review them.": "记忆已更改，请重新打开记忆并检查内容。",
+                    "The local request failed.": "本地请求失败。",
+                    "Choose an installed local model.": "请选择已安装的本地模型。"
+                }.get(event["error"],event["error"])
+        except (ValueError, OSError):
+            pass
     print(json.dumps(event, ensure_ascii=False), flush=True)
 
 
@@ -38,6 +51,10 @@ class Session:
         if action == "identity":
             emit(assistant=assistant(scope).name)
             return
+        if action == "deleteMemories":
+            if message.get("confirm") != scope:
+                raise ValueError("Confirm the selected scope first.")
+            store.clear(message.get("revision"))
         if action in ("add", "correct", "forget"):
             text = message.get("text", "").strip()
             if action == "add":
@@ -60,10 +77,11 @@ class Session:
             self.histories = {False: [], True: []}
             self.revision = snapshot["revision"]
         items = snapshot["items"]
-        if action in ("memories", "add", "correct", "forget"):
+        if action in ("memories", "add", "correct", "forget", "deleteMemories"):
             emit(
+                revision=snapshot["revision"],
                 memories=[
-                    dict(id=k, text=v["text"], docs=v["docs"], kind=category(v)[0])
+                    dict(id=k, text=v["text"], docs=v["docs"], kind=category(v)[0], source=v.get("source", "user"))
                     for k, v in items.items()
                 ]
             )
@@ -121,8 +139,9 @@ class Session:
                     prefs = profile()
                     if prefs:
                         payload["preferences"] = prefs
-                if items:
-                    payload["saved_memories"] = records(items.values())
+                selected_items = relevant(items.values(), q)
+                if selected_items:
+                    payload["saved_memories"] = records(selected_items)
                 system = (
                     prompt()
                     + """
