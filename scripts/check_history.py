@@ -58,6 +58,8 @@ def run(browser, locale, root):
         try:
             reply = session.signed(path, request.post_data_buffer, headers["x-lemma-key"],
                                    headers["x-lemma-signature"], headers["x-lemma-nonce"])
+            if path == "/live" and request.post_data_json["op"] == "start":
+                return route.abort()
             if path == "/history" and request.post_data_json["op"] == "send" and not dropped:
                 dropped.append(True)
                 return route.abort()
@@ -102,7 +104,7 @@ def run(browser, locale, root):
         page.fill("#question", "Continue")
         page.click("#chat button")
         page.wait_for_function("document.querySelectorAll('#log table').length===2")
-        assert dropped and chat.call_count == 3
+        assert dropped and chat.call_count == 3 and page.input_value("#question") == ""
         rows = desktop.request(dict(op="read", id=first["id"]))["turns"]
         assert len(rows) == 2 and rows[-1]["question"] == "Continue"
         assert len(chat.call_args.args[1]["history"]) == 1

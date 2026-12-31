@@ -144,7 +144,7 @@ const sources={
   notes:tr('Reference notes','参考笔记'),memories:tr('Confirmed memories','已确认的记忆'),
   inferred:tr('Unconfirmed inferences','未经确认的推测')
 };
-let legacyPackage=false, grants=[], selected=null, timeline=[], page=0, timer, liveKey=null, submitting=false;
+let pendingSend=null, legacyPackage=false, grants=[], selected=null, timeline=[], page=0, timer, liveKey=null, submitting=false;
 let listTimer, listSerial=0, archive=false, target=null, previous=false, syncSerial=0;
 function node(tag,text,container,style){
   const item=document.createElement(tag);
@@ -214,7 +214,7 @@ function clearState(){
   clearTimeout(timer);clearTimeout(listTimer);
   ++listSerial;++syncSerial;
   if(el('drawer').open)el('drawer').close();
-  selected=null;timeline=[];submitting=false;liveKey=null;previous=false;target=null;
+  pendingSend=null;selected=null;timeline=[];submitting=false;liveKey=null;previous=false;target=null;
   el('matches').replaceChildren();
   el('find').value='';
   el('stop').hidden=el('historyButton').hidden=el('titleBar').hidden=true;
@@ -321,6 +321,10 @@ async function syncChat(older=false,initial=false){
         }else if(result.turns.length){
           timeline=timeline.filter(t=>t.seq<result.turns[0].seq).concat(result.turns);
         }
+        if(pendingSend&&timeline.some(turn=>turn.id===pendingSend.token)){
+          if(el('question').value.trim()===pendingSend.text)el('question').value='';
+          pendingSend=null;
+        }
         selected=result;
         renderTimeline(initial);
       }
@@ -347,13 +351,24 @@ async function submitSaved(retry){
   const id=view, text=el('question').value.trim();
   submitting=true;controls();
   const data={op:retry?'retry':'send',id:selected.id,rev:selected.rev,token:uid()};
-  if(!retry)data.text=text;
+  if(!retry){
+    data.text=text;
+    pendingSend=data;
+  }
+  let failure;
   try{
     await signed('/history',data);
     if(view===id&&!retry&&el('question').value.trim()===text)el('question').value='';
-  }catch(e){if(view===id)errorMessage(e)}
-  finally{
-    if(view===id){submitting=false;controls();await syncChat()}
+  }catch(e){
+    if(view===id){
+      failure=e;
+      errorMessage(e);
+    }
+  }finally{
+    if(view===id){
+      submitting=false;controls();await syncChat();
+      if(view===id&&failure?.message==='429')errorMessage(failure);
+    }
   }
 }
 async function manage(item,op){
@@ -461,14 +476,27 @@ async function temporaryQuestion(text,source){
   el('question').value='';
   el('mode').value='';
   statusMessage(strings.generating);
-  let data={op:'start',token:key,text,source};
+  let failures=0, data={op:'start',token:key,text,source};
   try{
     for(;;){
       let result;
       if(legacyPackage){
         result=source?await signed('/context',{mode:source,text}):await signed('/chat',{action:'chat',text});
         result.status='completed';result.refs=result.sources;
-      }else result=await signed('/live',data);
+      }else{
+        try{
+          result=await signed('/live',data);
+          failures=0;
+        }catch(e){
+          // Recover a lost acknowledgment by polling the same RAM job only.
+          if(id!==view||!(e instanceof TypeError)||++failures>4)throw e;
+          statusMessage(tr('Reconnecting to Mac…','正在重新连接 Mac…'));
+          data={op:'poll',token:key};
+          await new Promise(resolve=>setTimeout(resolve,1200));
+          if(id!==view)return;
+          continue;
+        }
+      }
       if(id!==view)return;
       const stick=data.op==='start'||main.scrollHeight-main.scrollTop-main.clientHeight<75;
       renderAnswer(reply,result);

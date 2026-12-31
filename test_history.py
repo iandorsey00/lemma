@@ -313,6 +313,11 @@ class Saved(unittest.TestCase):
             pairs = history.recent(db, cid)
             self.assertEqual(pairs[-1][0], "1999")
             self.assertLess(len(pairs), 10)
+            self.assertLessEqual(len(json.dumps(pairs, ensure_ascii=False).encode()), 6000)
+            db.execute("UPDATE turns SET answer=? WHERE question='1999'", ("春\n"*8000,))
+            clipped = history.recent(db, cid, 3000)
+            self.assertTrue(clipped[0][1])
+            self.assertLessEqual(len(json.dumps(clipped, ensure_ascii=False).encode()), 3000)
         self.assertEqual(len(self.read(cid)["turns"]), history.PAGE)
         self.assertEqual(self.store.request(dict(op="list", query="1999"))["items"][0]["match"], 2000)
 

@@ -123,10 +123,16 @@ def recent(db, cid, budget=6000):
     pairs = []
     for q, a in db.execute("""SELECT question,answer FROM turns WHERE chat=? AND
             status='completed' AND superseded=0 ORDER BY seq DESC LIMIT 16""", (cid,)):
-        cost = len(json.dumps([q, a], ensure_ascii=False).encode())
+        # Two extra bytes cover the outer brackets or the pair separator.
+        cost = 2 + len(json.dumps([q, a], ensure_ascii=False).encode())
         if cost > budget:
             if not pairs:
-                pairs.append([q, a.encode()[:max(0, budget-1200)].decode(errors="ignore")])
+                # Measure after escaping, including quotes, newlines and controls.
+                a = a[:budget]
+                while a and len(json.dumps([[q, a]], ensure_ascii=False).encode()) > budget:
+                    a = a[:len(a)//2]
+                if a:
+                    pairs.append([q, a])
             break
         pairs.append([q, a])
         budget -= cost
