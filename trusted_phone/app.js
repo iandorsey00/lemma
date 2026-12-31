@@ -304,7 +304,7 @@ async function software(path='/software',body={}){
     if(e.message==='401')return invite(tr('Pair again on your Mac.','请在 Mac 上重新配对。'));
     if(e.message==='403'){
       el('progress').textContent=tr('Enable software updates for this browser on your Mac.','请在 Mac 上授权此浏览器更新软件。');
-    }else if(path==='/software'&&e.message!=='400'){
+    }else if((path==='/software'||path==='/install')&&e.message!=='400'){
       el('progress').textContent=tr('Reconnecting to your Mac…','正在重新连接 Mac…');
       poll=setTimeout(()=>software(),3500);
     }else{

@@ -13,5 +13,7 @@ if [ "$(uname -s)" = Darwin ]; then
   export LEMMA_TEST_VERIFIER="$scratch/verify-browser"
   zsh scripts/build-mac.zsh
   zsh scripts/test-mac.zsh
+  xcrun swiftc -swift-version 5 -parse-as-library -module-cache-path "$scratch/cache" scripts/SoftwareSmoke.swift -o "$scratch/software"
+  "$scratch/software" "$PWD/trusted_phone"
 fi
 python3 -B -m unittest discover

@@ -241,6 +241,8 @@ def status(permission):
     current = installed(DATA)
     previous = saved.get("previous", {})
     health = read(DATA / "health")
+    if not active and saved.get("phase") == "checking":
+        saved["phase"] = "idle"
     if previous and not updater.eligible(previous["version"], permission["channel"]):
         previous = {}
     if saved.get("phase") == "awaiting" and saved.get("expires", 0) < time.time():
@@ -401,9 +403,9 @@ def activate(job, saved, progress):
 
 def recover(job, progress):
     backup = slot(job["backup"]["slot"])
-    if installed(DATA) != job["expected"]:
-        if digest(backup) != job["backup"]["digest"]:
-            raise ValueError("Recovery copy changed")
+    # VERSION may be missing or unreadable on a broken candidate. Identify
+    # the known-good directory independently on either side of the exchange.
+    if digest(backup) == job["backup"]["digest"]:
         job["since"] = time.time()
         progress("rolling_back")
         exchange(backup)
@@ -412,6 +414,8 @@ def recover(job, progress):
             subprocess.run(["/bin/launchctl", "kickstart", "-k",
                             "gui/" + str(os.getuid()) + "/local.intelligence.remote"],
                            timeout=20, check=False)
+    elif digest(DATA / "app") != job["backup"]["digest"]:
+        return False
     return wait_for_health(job["expected"], job["since"])
 
 
@@ -442,10 +446,11 @@ def supervise():
             saved.pop("error", None)
         except Exception:
             saved.update(phase="failed", error=job["phase"])
-            if "backup" in job and (job["phase"] == "rolling_back"
-                                    or installed(DATA) == job["release"]["version"]):
-                if recover(job, progress):
-                    saved["phase"] = "restored"
+            if job["phase"] in ("installing", "restarting", "checking_health", "rolling_back"):
+                if (job["phase"] != "installing"
+                        or digest(slot(job["backup"]["slot"])) == job["backup"]["digest"]):
+                    if recover(job, progress):
+                        saved["phase"] = "restored"
         write(STATE, saved)
         JOB.unlink()
 
@@ -464,7 +469,8 @@ if __name__ == "__main__":
         # Local stable-only control for accounts without the recovery agent.
         tag = sys.argv[2]
         current = installed(DATA)
-        if (DATA / "jobs").exists() or updater.version(tag) <= updater.web_version(current)[:3]:
+        updater.version(tag)
+        if (DATA / "jobs").exists() or updater.web_version(tag) <= updater.web_version(current):
             sys.exit(2)
         with tempfile.TemporaryDirectory(dir=DATA) as tmp:
             info = checkout(Path(tmp), tag, lambda phase: None)
