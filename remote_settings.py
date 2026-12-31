@@ -163,7 +163,7 @@ def manage(db, request):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if updater.version(installed(DATA)) < (0, 8, 0):
+    if updater.web_version(installed(DATA))[:3] < (0, 8, 0):
         print(json.dumps({"upgrade": True}))
     else:
         print(json.dumps(manage(Registry(DATA), json.load(sys.stdin))))

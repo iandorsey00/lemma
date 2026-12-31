@@ -179,7 +179,7 @@ The optional per-user LaunchAgent runs a private copy of the remote chat worker 
 
 The initial install checks the current Tailscale user, origin and Mac node ID. The service rechecks them on startup and periodically. Use the same untagged personal Tailscale login on your phone. Do not enable Funnel. Only trust your own Mac and browser. The proxy identity header alone is insufficient. A local process can imitate proxy headers. Pair only on the HTTPS origin shown by the Mac. Do not share the pairing output.
 
-Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Saved sources require separate Mac authorization. A paired browser can also request a signed update.
+Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Saved sources require separate Mac authorization. Software updates require separate per-browser authorization from 0.7.3 onward.
 
 From the Mac use the installed control script with one of these commands:
 
@@ -216,11 +216,7 @@ Treat each grant as permission to learn information from that entire source thro
 
 #### Upgrading from 0.7.1
 
-0.8.0 is a development target pending approval. Version 0.7.2 is reserved for desktop changes. After a signed release is approved, use **Updates → Check web updates** or the paired phone updater to confirm the worker version. Install the native app separately for the Mac controls. Existing settings, trust and libraries live outside the replaced code. A developer installation needs the package's VERSION marker for the Mac sheet to detect the worker.
-
-The deployed updater selects the newest stable tag, so an intermediate release could be skipped. The 0.8.0 worker keeps its Python runtime within the 0.7.1 file set, including retrieval in `chat_contract.py`. Both the old worker and the old native updater can stage it directly. The regression fixture in `scripts/fixtures/web_release_071.py` preserves the original packaging functions from commit `342da1b` for shallow checkouts.
-
-Starting with the 0.8.0 updater, add worker module names to the candidate's `web_modules.txt`. The updater authenticates the signed tag with the pinned key, checks the version, runs the suite, validates module names and explicit asset paths, compiles packaged Python and runs the staged worker self-test before swapping directories. Extra checkout files stay out of the package. Keep testing the oldest supported direct upgrade. A browser still on 0.7.1 cannot interpret a new manifest. For future releases requiring extra modules, update the native updater first if the legacy package test fails.
+Follow [release operations](RELEASES.md) to install the approved 0.7.3 maintenance bootstrap first. A local installation folder is outside signed discovery. The worker manifest here targets v0.8.0-rc.1 and the desktop base version is 0.8.0. Only an authorized test account on the RC channel can see the candidate. Stable promotion requires a separate reviewed manifest and signed stable tag. The native app installs separately. Keep 0.7.2 desktop artwork and Dock behavior when testing.
 
 #### Mac verification and rollback
 
@@ -243,7 +239,11 @@ The personal record controls the Mac interface and the trusted phone interface. 
 
 Delete chat clears the current transcript and draft on that device. Lemma does not archive chats. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access defaults to off.
 
-For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Check web updates in the Mac Updates sheet or Check for updates in the paired web chat. Confirm a specific version. The worker checks the signed Git tag and package version, runs tests, retains the previous code under Remote/previous-*/app and replaces only Remote/app. Reload the phone after the login service restarts. A failure after restart may require manual recovery. Keep the account logged in. No remote shell or signing key is needed. A listing alone does not authenticate a release.
+### Software updates
+
+Phase 7D.1 takes priority over conversation continuity. The 0.7.3 maintenance target introduces a direct upgrade from the 0.7.1 stable updater. See [release management](RELEASES.md) for signing, one-time authorization, iPhone installation, channel limits and rollback. An approved release changes only web UI and worker code. Each account starts on Stable.
+
+For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Software updates on the authorized phone. A managed account uses its independent recovery agent. Keep the previous tree under Remote/previous-*/app. Signed web releases preserve the installed public key. Existing accounts without the agent can use the local stable updater.
 
 ## Remote development
 
@@ -252,3 +252,7 @@ Use the development branch for Codex Cloud tasks. Run `sh scripts/check.sh` in a
 ### Portable instance artwork
 
 An instance uses data only. Starting in 0.7.1 the optional owner-only settings/logo.png accompanies settings/personal.json. Use a square PNG up to 1024 pixels on each side and 1 MiB. Enable showMark to display it in Personal on Mac and in trusted chat after successful pairing or resume. Work and the initial pairing page omit personal marks. Restart both clients after changing the files. Keep installed settings and art outside the checkout. Code updates leave both files in place. Maintain backwards compatibility with the four settings fields when evolving this interface.
+
+### Running Mac app icon
+
+From 0.7.2, a valid enabled personal logo also identifies the running app in the Dock across both Personal and Work. The Work chat does not display the personal logo in its transcript or load personal chat data. Restart after changing a logo. With no enabled logo, macOS uses the bundled Lemma icon. The signed bundle and Finder icon stay unchanged.

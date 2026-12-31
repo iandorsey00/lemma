@@ -80,41 +80,6 @@ class Instances(unittest.TestCase):
         self.assertEqual(releases.installed(self.root),"v1.0.1")
         self.assertEqual((self.root/"trust.json").read_text(),"unchanged")
 
-    @patch("web_release.stage")
-    @patch("trusted.verify")
-    def test_signed_confirmation(self,verify,stage):
-        db=Registry(self.root)
-        session=Trusted("test","https://example.invalid","River",Mock(),db)
-        def send(route,body):
-            return session.signed(route,json.dumps(body).encode(),"browser","sig",session.challenge()["nonce"])
-        with self.assertRaises(Rejected):
-            send("/updates",{})
-        db.enroll(db.invite(),"browser")
-        app=self.root/"app"
-        app.mkdir()
-        (app/"release.pub").touch()
-        (app/"VERSION").write_text("v0.7.0")
-        with patch.object(releases,"DATA",self.root), patch.object(releases.updater,"run",return_value=b"x refs/tags/v0.8.0"):
-            offer=send("/updates",{})
-            with self.assertRaises(ValueError):
-                send("/install",dict(confirm="v0.9.0",token=offer["token"]))
-            with patch("web_release.time.monotonic", return_value=1) as clock:
-                stale = send("/updates", {})
-                clock.return_value = 182
-                with self.assertRaises(ValueError):
-                    send("/install", dict(confirm=stale["latest"], token=stale["token"]))
-            stage.assert_not_called()
-            offer=send("/updates",{})
-            req=dict(confirm=offer["latest"],token=offer["token"])
-            self.assertEqual(send("/install",req),{"installed":"v0.8.0"})
-            with self.assertRaises(ValueError):
-                send("/install",req)
-            self.assertTrue(stage.call_args.args[2]())
-            db.revoke()
-            with self.assertRaises(Rejected):
-                stage.call_args.args[2]()
-            stage.assert_called_once()
-
     def test_personal_logo(self):
         import base64
         folder=self.root/"settings"

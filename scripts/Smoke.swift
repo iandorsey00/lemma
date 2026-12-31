@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 @main struct Smoke {
   @MainActor static func wait(_ app: Controller) async throws {
@@ -19,6 +20,19 @@ import Foundation
     let root = URL(fileURLWithPath: CommandLine.arguments[1])
     let home = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"]!)
     guard home.lastPathComponent.hasPrefix("local-intelligence-test.") else { exit(1) }
+    let logo = home.appendingPathComponent("test-logo.png")
+    precondition(InstanceMark.dockImage(nil) == nil)
+    precondition(InstanceMark.loadLogo(logo, enabled:true) == nil)
+    let fixture = NSImage(contentsOf: root.appendingPathComponent("Lemma.icns"))!
+    let png = NSBitmapImageRep(data:fixture.tiffRepresentation!)!.representation(using:.png,properties:[:])!
+    try png.write(to:logo)
+    try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:logo.path)
+    precondition(InstanceMark.loadLogo(logo, enabled:false) == nil)
+    let tile = InstanceMark.dockImage(InstanceMark.loadLogo(logo,enabled:true))
+    precondition(tile?.size.width == 512)
+    try FileManager.default.setAttributes([.posixPermissions:0o644],ofItemAtPath:logo.path)
+    precondition(InstanceMark.loadLogo(logo, enabled:true) == nil)
+    print("Dock artwork and fallback passed.")
     let app = Controller(resources: root)
     defer { app.shutdown() }
     precondition(app.model == "qwen3.5:27b")

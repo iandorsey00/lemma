@@ -26,7 +26,16 @@
 <form id="chat" hidden>
 <textarea id="question" rows="2" aria-label="问题" placeholder="想聊点什么？" maxlength="1000" required></textarea>
 <button>发送</button></form>
-<nav id="tools" hidden><button id="clear">删除对话</button><button id="update">检查更新</button></nav>
+<nav id="tools" hidden><button id="clear">删除对话</button><button id="update">软件更新</button></nav>
 <small id="note">Lemma · 私密连接</small>
 </footer>
+<dialog id="software" aria-labelledby="softwareTitle">
+  <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate">×</button></div>
+  <div id="progress" role="status"></div>
+  <dl id="versions"></dl>
+  <label id="channelLabel" for="channel"></label>
+  <select id="channel"></select>
+  <section id="review" hidden><h3 id="releaseName"></h3><p id="changes"></p><p id="compat"></p></section>
+  <div id="actions"></div>
+</dialog>
 </body></html>

@@ -8,10 +8,14 @@ SwiftUI chat supports streaming, separate Personal and Work memories, local docu
 
 ## Phase 7A and 7B · Remote context (immediate)
 
-Target 0.8.0 for the first read-only increment, pending approval. Reserve 0.7.2 for desktop changes. The Personal sidebar controls individual grants for one paired browser and manages approved file and folder snapshots. Verify direct upgrades using the deployed 0.7.1 packager and test future worker manifests before release. A question can use the Personal profile, relevant saved memories, labeled inferences, private notes or approved text documents. Temporary chat stays the default. Authorization, source selection and bounded retrieval run on the account worker. See [remote setup](README.md#read-only-personal-sources).
+Target 0.8.0 for the first read-only increment, pending approval. Preserve the dynamic Dock icon introduced in 0.7.2. The Personal sidebar controls individual grants for one paired browser and manages approved file and folder snapshots. Verify direct upgrades using the deployed 0.7.1 packager and test future worker manifests before release. A question can use the Personal profile, relevant saved memories, labeled inferences, private notes or approved text documents. Temporary chat stays the default. Authorization, source selection and bounded retrieval run on the account worker. See [remote setup](README.md#read-only-personal-sources).
 
 - **7A** Evaluate relevance and provenance with multilingual fixtures. Add mobile review and separately authorized creation, editing and deletion, each with explicit confirmation. Preserve categories, topic restrictions and the distinction between confirmed and inferred information.
 - **7B** Expand approved libraries, semantic and keyword search, cited answers and summaries, coverage indicators, metadata and mobile browsing. Separate search, read, upload and download grants before expanding access. Keep each off by default. Validate types, sizes, links and boundaries. Keep modification, deletion and arbitrary paths unavailable. Treat retrieved text as untrusted.
+
+## Phase 7D.1 · Remote release management
+
+Prioritize the 0.7.3 maintenance bootstrap before 0.8.0 candidate rollout and Phase 7C conversation continuity. Validate the historical stable updater, signed channel transitions, browser-specific permissions and independent recovery on a test Mac. See [release operations](RELEASES.md). Native installation and independent signing-device provisioning remain separate milestones.
 
 ## Phase 7C · Conversation continuity (high)
 
