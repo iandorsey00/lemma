@@ -138,6 +138,7 @@ const strings={
   waiting:tr('Waiting for or loading local model…','正在等待或加载本地模型…'),
   unavailable:tr('Model unavailable · Check Ollama or switch modes','模型不可用 · 请检查 Ollama 或切换模式'),
   translation_failed:tr('Translation check failed · Shorten the source or try Quality','翻译检查失败 · 请缩短原文或尝试高质量'),
+  context_limit:tr('Context too large · Shorten the source','上下文过长 · 请缩短原文'),
   busy:tr('Local model busy · Retry shortly','本地模型正忙 · 请稍后重试'),
   generating:tr('Generating…','生成中…'),completed:tr('Completed','已完成'),
   failed:tr('Failed · Check Ollama','失败 · 请检查 Ollama'),stopped:tr('Stopped','已停止'),

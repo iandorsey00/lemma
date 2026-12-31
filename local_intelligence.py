@@ -92,6 +92,11 @@ MODES = ("automatic", "fast", "quality")
 ACTIVE_PLAN = ContextVar("active_plan", default=None)
 
 
+class ContextLimit(ValueError):
+    def __init__(self):
+        super().__init__("Context too large. Shorten the source or start a new chat.")
+
+
 class Overloaded(ValueError):
     def __init__(self):
         super().__init__("Local model busy. Try again shortly.")
@@ -116,7 +121,10 @@ def assignments():
         raw = preference(folder/"models.json", 2048, private=True)
     except FileNotFoundError:
         return config
-    data = json.loads(raw)
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise Unavailable() from None
     if type(data) is not dict or set(data) - set(config):
         raise Unavailable()
     config.update(data)
@@ -156,10 +164,17 @@ class ModelPlan:
         self.warm = None
         self.retries = 0
         if mode == "automatic":
-            self.reason = ("documents" if documents else "translation" if TRANSLATE.search(question)
-                           else "precision" if PRECISE.search(question) else "context"
-                           if len(question.encode()) > 450 or len(history) > 4 or
-                           len(json.dumps(history, ensure_ascii=False).encode()) > 3500 else "short")
+            if documents:
+                self.reason = "documents"
+            elif TRANSLATE.search(question):
+                self.reason = "translation"
+            elif PRECISE.search(question):
+                self.reason = "precision"
+            elif (len(question.encode()) > 450 or len(history) > 4 or
+                  len(json.dumps(history, ensure_ascii=False).encode()) > 3500):
+                self.reason = "context"
+            else:
+                self.reason = "short"
             self.choice = "fast" if self.reason == "short" else "quality"
         self.ready = False
 
@@ -206,7 +221,7 @@ def fit_context(system, payload, context):
     while size() > room and len(data.get("evidence", ())) > 1:
         data["evidence"].pop()
     if size() > room:
-        raise ValueError("Context too large. Shorten the source or start a new chat.")
+        raise ContextLimit()
     return data
 
 
@@ -218,11 +233,13 @@ def chat(system, payload, schema=None):
     if not schema:
         system, payload, task = output_task(system, payload)
     if plan:
+        if stream and getattr(stream, "cancelled", lambda: False)():
+            raise InterruptedError
         plan.prepare()
     for attempt in range(2):
+        if stream and getattr(stream, "cancelled", lambda: False)():
+            raise InterruptedError
         if attempt:
-            if stream and getattr(stream, "cancelled", lambda: False)():
-                raise InterruptedError
             if plan:
                 plan.retries += 1
             system += "\nRetry. Check target language, line breaks and each exact ZX token. No preamble."

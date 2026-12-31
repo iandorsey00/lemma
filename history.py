@@ -416,10 +416,12 @@ class Store:
                 budget = min(selected.context, HISTORY_BUDGET[model.CHAT_MODEL if selected.choice == "quality" else model.MODEL])
                 if not row["source"] and budget < max(HISTORY_BUDGET.values()):
                     history = recent(db, cid, budget)
-                if history and conversation.TRANSLATE.search(question):
+                if conversation.TRANSLATE.search(question) and not conversation.task_parts(question)[1]:
                     # Never translate a truncated prefix of the previous answer.
-                    history[-1][1] = db.execute("""SELECT answer FROM turns WHERE chat=? AND status='completed'
-                        AND superseded=0 ORDER BY seq DESC LIMIT 1""", (cid,)).fetchone()[0]
+                    previous = db.execute("""SELECT question,answer FROM turns WHERE chat=? AND status='completed'
+                        AND superseded=0 ORDER BY seq DESC LIMIT 1""", (cid,)).fetchone()
+                    if previous:
+                        history = history[:-1] + [list(previous)]
                 now = time.time()
                 db.execute("INSERT INTO requests VALUES(?,?,?)", (token, checksum(body), cid))
                 db.execute("""INSERT INTO turns(chat,id,question,status,model,created,changed)
@@ -477,6 +479,8 @@ class Store:
                 status = "unavailable"
             except conversation.TranslationError:
                 status = "translation_failed"
+            except model.ContextLimit:
+                status = "context_limit"
             except model.Overloaded:
                 status = "busy"
             except InterruptedError:
@@ -552,6 +556,7 @@ class Temporary:
             if job["status"] == "generating":
                 job["status"] = ("unavailable" if isinstance(exc, model.Unavailable) else
                                  "translation_failed" if isinstance(exc, conversation.TranslationError) else
+                                 "context_limit" if isinstance(exc, model.ContextLimit) else
                                  "busy" if isinstance(exc, model.Overloaded) else "failed")
         finally:
             # Keep only an identity marker in the timer, never the cleared payload.
