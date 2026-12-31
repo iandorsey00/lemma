@@ -291,7 +291,10 @@ struct Workspace: View {
         }
       }
     }
-    .onAppear { app.refreshIdentity() }
+    .onAppear {
+      InstanceMark.applyDockIcon()
+      app.refreshIdentity()
+    }
     .navigationTitle(app.assistantName).frame(minWidth: 820, minHeight: 560)
     .sheet(isPresented: $app.memoryVisible) { MemoryView(app: app) }
     .sheet(isPresented: $updates.showing) { UpdateSheet(updates: updates) }

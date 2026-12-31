@@ -32,10 +32,13 @@ import ImageIO
 
 struct InstanceMark: View {
   let size: CGFloat
-  private static let custom: NSImage? = {
-    guard Appearance.showMark else { return nil }
-    let file = FileManager.default.homeDirectoryForCurrentUser
-      .appendingPathComponent(".config/local-intelligence/settings/logo.png")
+  private static let custom = loadLogo(
+    FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".config/local-intelligence/settings/logo.png"),
+    enabled: Appearance.showMark)
+
+  static func loadLogo(_ file: URL, enabled: Bool) -> NSImage? {
+    guard enabled else { return nil }
     guard let a = try? FileManager.default.attributesOfItem(atPath: file.path),
           a[.type] as? FileAttributeType == .typeRegular,
           a[.ownerAccountID] as? UInt32 == getuid(),
@@ -50,7 +53,29 @@ struct InstanceMark: View {
           let h = attrs[kCGImagePropertyPixelHeight] as? Int, (1...1024).contains(h),
           let bitmap = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
     return NSImage(cgImage:bitmap, size:.zero)
-  }()
+  }
+
+  // The plugin belongs to the running account. A scope change never changes the Dock tile.
+  static func dockImage(_ logo: NSImage?) -> NSImage? {
+    guard let bitmap = logo?.cgImage(forProposedRect:nil, context:nil, hints:nil),
+          let canvas = CGContext(data:nil, width:1024, height:1024, bitsPerComponent:8,
+            bytesPerRow:0, space:CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    let tile = CGRect(x:90, y:90, width:844, height:844)
+    canvas.addPath(CGPath(roundedRect:tile, cornerWidth:190, cornerHeight:190, transform:nil))
+    canvas.clip()
+    canvas.interpolationQuality = .high
+    let scale = tile.width / CGFloat(max(bitmap.width, bitmap.height))
+    let w = CGFloat(bitmap.width) * scale, h = CGFloat(bitmap.height) * scale
+    canvas.draw(bitmap, in:CGRect(x:512-w/2, y:512-h/2, width:w, height:h))
+    guard let icon = canvas.makeImage() else { return nil }
+    return NSImage(cgImage:icon, size:NSSize(width:512,height:512))
+  }
+
+  @MainActor static func applyDockIcon() {
+    NSApplication.shared.applicationIconImage = dockImage(custom)
+  }
+
   var body: some View {
     if Appearance.showMark {
       Image(nsImage: Self.custom ?? NSApp.applicationIconImage)

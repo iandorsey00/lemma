@@ -215,3 +215,7 @@ Use the development branch for Codex Cloud tasks. Run `sh scripts/check.sh` in a
 ### Portable instance artwork
 
 An instance uses data only. Starting in 0.7.1 the optional owner-only settings/logo.png accompanies settings/personal.json. Use a square PNG up to 1024 pixels on each side and 1 MiB. Enable showMark to display it in Personal on Mac and in trusted chat after successful pairing or resume. Work and the initial pairing page omit personal marks. Restart both clients after changing the files. Keep installed settings and art outside the checkout. Code updates leave both files in place. Maintain backwards compatibility with the four settings fields when evolving this interface.
+
+### Running Mac app icon
+
+From 0.7.2, a valid enabled personal logo also identifies the running app in the Dock across both Personal and Work. The Work chat does not display the personal logo in its transcript or load personal chat data. Restart after changing a logo. With no enabled logo, macOS uses the bundled Lemma icon. The signed bundle and Finder icon stay unchanged.
