@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import unittest
@@ -11,6 +12,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import remote_service
+from test_history_policy import stage_policy
+from deployment.snapshot import snapshot, REMOTE
 import test_release_management as fixtures
 from scripts.fixtures import web_release_071 as legacy
 from scripts import updater
@@ -19,6 +22,8 @@ import web_release as web
 LEGACY = "342da1b7ff37b76c7bc63ba814ef500157e5083d"
 BASE = "46e0ba9a9db69f05a6e69171bc03fe50a3e8402c"
 BOOT = "08a682e4c47ed8fd055b5981cba7bf962bd803c6"
+HISTORY = "42de9e268ebbe8aaf4465e664d5396dd5e583580"
+MODELS = "f6047ea9fe48d1223c7d3cfceb8e6819f22ebf7f"
 RC = "1b264a03cade16e3d8409d12959e80cc5c75458a"
 
 
@@ -38,14 +43,34 @@ class Journey(fixtures.Account):
 
         git("init", "--bare", "-q", repo, cwd=root)
         git("fetch", "-q", "--no-tags", ROOT, RC + ":refs/heads/candidate")
+        git("fetch", "-q", "--no-tags", ROOT, HISTORY + ":refs/heads/history")
+        git("fetch", "-q", "--no-tags", ROOT, MODELS + ":refs/heads/models")
+        # Never import migration code from an archive or from a running worker.
+        reader = git("show", MODELS+":history.py")
+        excerpt = (ROOT/"deployment/history_schema.py").read_text()
+        definitions = reader[reader.index("SCHEMA ="):reader.index("def fold(")]
+        functions = reader[reader.index("def private("):reader.index("def snapshot(")]
+        self.assertEqual(excerpt[excerpt.index("SCHEMA ="):].strip(), (definitions+functions).strip())
+        self.assertIn(definitions, git("show", HISTORY+":history.py"))
+        # Only a disposable authority copy may use the proposed build policy.
+        stage_policy(root)
+        shutil.copyfile(ROOT/"authority/signing.mjs", root/"authority/signing.mjs")
+        (root/"deployment").mkdir()
+        publisher = root/"deployment/publish-fixture.mjs"
+        shutil.copyfile(ROOT/"deployment/publish-fixture.mjs", publisher)
         # Create the stable promotion in the isolated repository's temporary index.
-        git("read-tree", RC)
-        manifest = json.loads(git("show", RC + ":release-manifest.txt"))
-        manifest.update(version="v0.8.0", en="Stable fixture", zh="稳定版测试")
-        blob = git("hash-object", "-w", "--stdin", data=json.dumps(manifest).encode())
-        git("update-index", "--cacheinfo", "100644", blob, "release-manifest.txt")
-        stable = git("commit-tree", git("write-tree"), "-p", RC, "-m", "Fixture promotion")
-        git("update-ref", "refs/heads/stable", stable)
+        def promotion(candidate, version):
+            git("read-tree", candidate)
+            manifest = json.loads(git("show", candidate + ":release-manifest.txt"))
+            manifest.update(version=version, en="Stable fixture", zh="稳定版测试")
+            blob = git("hash-object", "-w", "--stdin", data=json.dumps(manifest).encode())
+            git("update-index", "--cacheinfo", "100644", blob, "release-manifest.txt")
+            commit = git("commit-tree", git("write-tree"), "-p", candidate, "-m", "Fixture promotion")
+            git("update-ref", "refs/heads/stable-"+version, commit)
+            return commit
+
+        stable = promotion(RC, "v0.8.0")
+        stable_history = promotion(HISTORY, "v0.9.0")
         subprocess.run(["/usr/bin/ssh-keygen", "-qt", "ed25519", "-N", "", "-f", "test"],
                        cwd=root, check=True, env=env)
         pin = (root/"test.pub").read_bytes()
@@ -82,8 +107,46 @@ class Journey(fixtures.Account):
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text("fictional " + f.name)
         trust = self.db.path.read_bytes()
-        for tag, sha in [("v0.7.3", BOOT), ("v0.8.0-rc.1", RC), ("v0.8.0", stable)]:
-            real(["node", ROOT/"deployment/publish-fixture.mjs", BASE, sha, tag],
+        def history_call(code, scope, account=None, **request):
+            # Use the fixture account root in place of macOS Application Support.
+            script = """import sys, json
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from history import Store
+print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.stdin))))"""
+            result = real([sys.executable, "-IB", "-c", script, code, account or self.data, scope],
+                          env=env, input=json.dumps(request).encode(), stdout=subprocess.PIPE, check=True)
+            return json.loads(result.stdout)
+
+        def confirmed_install(sha, tag, recovery):
+            confirmation = self.send("/updates")["confirmation"]
+            self.assertEqual(confirmation["commit"], sha)
+            self.send("/install", **confirmation)
+            self.assertTrue(self.send("/software")["busy"])
+            # No browser active during installation. Simulate only the worker heartbeat.
+            def ready(version, since):
+                self.assertEqual(web.installed(self.data), version)
+                self.assertEqual(web.read(web.JOB)["phase"], "checking_health")
+                self.live(version)
+                return recovery.healthy(version, since)
+            with patch.object(recovery, "wait_for_health", ready):
+                recovery.supervise()
+            self.assertEqual(self.send("/software")["phase"], "completed")
+            self.assertEqual(self.send("/software")["running"], tag)
+            return ready
+
+        ids = {}
+        for tag, sha in [("v0.7.3", BOOT), ("v0.8.0-rc.1", RC), ("v0.8.0", stable),
+                         ("v0.9.0-rc.1", HISTORY)]:
+            if sha == HISTORY:
+                self.assertFalse((self.app/"history.py").exists())
+                git("checkout", "--quiet", "--detach", HISTORY, cwd=checkout)
+                for scope, token in (("personal", "a"*32), ("work", "b"*32)):
+                    ids[scope] = history_call(checkout, scope, op="create", token=token)["id"]
+                    history_call(checkout, scope, op="rename", id=ids[scope], rev=1, title="Sample "+scope)
+                self.assertNotEqual(ids["personal"], ids["work"])
+                print("New desktop store with pre-history worker verified", flush=True)
+            real(["node", publisher if sha == HISTORY else ROOT/"deployment/publish-fixture.mjs", BASE, sha, tag],
                  cwd=root, env=env, check=True)
             self.assertFalse(web.JOB.exists())
             if sha == BOOT:
@@ -105,20 +168,7 @@ class Journey(fixtures.Account):
                 self.assertEqual(self.send("/channel", channel="rc")["channel"], "rc")
                 trust = self.db.path.read_bytes()
             else:
-                confirmation = self.send("/updates")["confirmation"]
-                self.assertEqual(confirmation["commit"], sha)
-                self.send("/install", **confirmation)
-                self.assertTrue(self.send("/software")["busy"])
-                # No browser active during installation. Simulate only the worker heartbeat.
-                def ready(version, since):
-                    self.assertEqual(web.installed(self.data), version)
-                    self.assertEqual(web.read(web.JOB)["phase"], "checking_health")
-                    self.live(version)
-                    return recovery.healthy(version, since)
-                with patch.object(recovery, "wait_for_health", ready):
-                    recovery.supervise()
-                self.assertEqual(self.send("/software")["phase"], "completed")
-                self.assertEqual(self.send("/software")["running"], tag)
+                ready = confirmed_install(sha, tag, recovery)
             self.live(tag)
             self.assertEqual(web.installed(self.data), tag)
             self.assertEqual(self.db.path.read_bytes(), trust)
@@ -127,6 +177,77 @@ class Journey(fixtures.Account):
             for f in markers:
                 self.assertEqual(f.read_text(), "fictional " + f.name)
             print("Installed and checked", tag, flush=True)
+
+        self.assertEqual(self.send("/software")["desktop"], "0.7.2")
+        for scope, cid in ids.items():
+            row = history_call(self.app, scope, op="read", id=cid)
+            self.assertEqual(row["title"], "Sample "+scope)
+        databases = {f: f.read_bytes() for f in (self.data/"Conversations").glob("*.sqlite")}
+        self.assertEqual(len(databases), 2)
+        for expected in ("v0.8.0", "v0.9.0-rc.1"):
+            confirm = self.send("/restore")["confirmation"]
+            self.assertEqual(confirm["confirm"], expected)
+            self.send("/install", **confirm)
+            with patch.object(recovery, "wait_for_health", ready):
+                recovery.supervise()
+            self.assertEqual(self.send("/software")["phase"], "restored")
+            self.assertEqual(web.installed(self.data), expected)
+            self.assertEqual((self.app/"history.py").exists(), expected == "v0.9.0-rc.1")
+            self.assertEqual(self.db.path.read_bytes(), trust)
+            for file, data in databases.items():
+                self.assertEqual(file.read_bytes(), data)
+            for scope, cid in ids.items():
+                self.assertEqual(history_call(checkout, scope, op="read", id=cid)["title"], "Sample "+scope)
+            print("Verified code restore and preserved databases", expected, flush=True)
+
+        # Exercise the actual 0.9 database schema through account backup and staging.
+        account = root/"fictional-account"
+        location = account/REMOTE
+        location.parent.mkdir(parents=True)
+        shutil.copytree(self.data, location)
+        snapshot("backup", "account", account, root/"backup")
+        snapshot("restore", "account", root/"backup", root/"restore")
+        for scope, cid in ids.items():
+            row = history_call(checkout, scope, root/"restore"/REMOTE, op="read", id=cid)
+            self.assertEqual(row["title"], "Sample "+scope)
+        print("Verified both staged histories in the candidate reader", flush=True)
+
+        # Run the actual pre-history controller against the restored account.
+        git("checkout", "--quiet", "--detach", BASE, cwd=checkout)
+        staged = root/"restore"/REMOTE
+        for scope, cid in ids.items():
+            database = staged/"Conversations"/(scope+".sqlite")
+            before = database.read_bytes()
+            result = real([sys.executable, "-IB", checkout/"desktop.py"],
+                          env=dict(env, HOME=str(root/"restore")), check=True, stdout=subprocess.PIPE,
+                          input=json.dumps(dict(action="identity", scope=scope)).encode())
+            self.assertIn("assistant", json.loads(result.stdout))
+            self.assertEqual(before, database.read_bytes())
+            self.assertEqual(history_call(staged/"app", scope, staged, op="read", id=cid)["id"], cid)
+        print("0.7.2 desktop controller and staged 0.9 reader verified", flush=True)
+
+        for tag, sha in (("v0.9.0", stable_history), ("v0.9.1-rc.1", MODELS)):
+            real(["node", publisher, BASE, sha, tag], cwd=root, env=env, check=True)
+            ready = confirmed_install(sha, tag, recovery)
+            self.live(tag)
+            self.assertEqual(self.db.path.read_bytes(), trust)
+            self.assertEqual((self.app/"release.pub").read_bytes(), pin)
+            print("Installed and checked", tag, flush=True)
+        git("checkout", "--quiet", "--detach", HISTORY, cwd=checkout)
+        for scope, cid in ids.items():
+            row = history_call(self.app, scope, op="read", id=cid)
+            self.assertEqual(row["preference"], "quality")
+            history_call(self.app, scope, op="select", id=cid, rev=row["rev"], preference="fast")
+            self.assertEqual(history_call(checkout, scope, op="read", id=cid)["title"], "Sample "+scope)
+        account = root/"models-account"
+        shutil.copytree(self.data, account/REMOTE)
+        snapshot("backup", "account", account, root/"models-backup")
+        snapshot("restore", "account", root/"models-backup", root/"models-restore")
+        staged = root/"models-restore"/REMOTE
+        for scope, cid in ids.items():
+            self.assertEqual(history_call(staged/"app", scope, staged, op="read", id=cid)["preference"], "fast")
+            self.assertEqual(history_call(checkout, scope, staged, op="read", id=cid)["title"], "Sample "+scope)
+        print("Both 7C and 7E readers accepted both restored scopes", flush=True)
 
 
 if __name__ == "__main__":
