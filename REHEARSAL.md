@@ -31,7 +31,7 @@ A full volume can prevent even a journal rename. A broken filesystem, repeated w
 
 | Environment | Observed or required |
 |---|---|
-| Codex Cloud Linux | Passed 136 tests with 6 skips including 8 nested Node tests. Chromium virtual passkey and update flows passed in both languages. |
+| Codex Cloud Linux | Passed 136 tests with 6 skips including 9 nested Node tests. Chromium virtual passkey and update flows passed in both languages. |
 | Simulated deployment | Full three installations passed with isolated repositories, real signatures, actual per-candidate Python tests and simulated external boundaries above. |
 | GitHub Linux CI | [Journey](https://github.com/iandorsey00/lemma/actions/runs/53023912292) and [suite](https://github.com/iandorsey00/lemma/actions/runs/53023912188) passed on Ubuntu at kit code 1dc7f7f. Check the latest revision independently. |
 | GitHub macOS CI | PR checks passed for #1, #2 and #3. Verify current kit and [bootstrap push](https://github.com/iandorsey00/lemma/actions/runs/53023126803) independently. Pending jobs are not approval. |

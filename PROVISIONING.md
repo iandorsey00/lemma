@@ -46,7 +46,7 @@ Use the guest console throughout. Install Debian dependencies and security updat
 
 ```sh
 sudo apt update && sudo apt full-upgrade
-sudo apt install ca-certificates curl git openssh-client python3 iproute2 systemd-timesyncd
+sudo apt install ca-certificates curl git openssh-client python3 iproute2 systemd-timesyncd nano
 timedatectl status
 ss -lnt
 ```
@@ -55,7 +55,7 @@ Install a supported Node 24 LTS Linux ARM64 binary from [Node distributions](htt
 
 ```sh
 archive='node-vREPLACE-linux-arm64.tar.xz'
-sha256sum --check --ignore-missing SHASUMS256.txt &&
+grep -F "  $archive" SHASUMS256.txt | sha256sum --check - &&
   tar -xf "$archive" && test ! -e /usr/local/bin/node &&
   sudo install -m 755 "${archive%.tar.xz}/bin/node" /usr/local/bin/node
 ```

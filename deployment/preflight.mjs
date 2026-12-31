@@ -1,4 +1,4 @@
-// Console check only. Never sign with a provisioned key or print identifiers.
+// Console and boot check. Never sign with a provisioned key or print identifiers.
 import {lstatSync,readFileSync} from 'node:fs';
 import {createPublicKey,createPrivateKey} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -6,10 +6,14 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {requireThat} from './proposal.mjs';
 
-function privateFile(path) {
+function checkFile(path) {
   const info=lstatSync(path);
   requireThat(info.isFile() && info.nlink===1 && info.uid===process.getuid() &&
     !(info.mode & 0o077),'private file');
+}
+
+function privateFile(path) {
+  checkFile(path);
   return readFileSync(path);
 }
 
@@ -24,7 +28,7 @@ try {
     && cfg.signingKey==='/etc/lemma-authority/release','configuration');
   const ssh=args=>execFileSync('/usr/bin/ssh-keygen',args,
     {stdio:['ignore','pipe','pipe'],timeout:5000,env:{PATH:'/usr/bin:/bin'}}).toString().trim();
-  privateFile(cfg.signingKey);
+  checkFile(cfg.signingKey);
   const pub=ssh(['-y','-P','','-f',cfg.signingKey]).split(' ').slice(0,2).join(' ');
   requireThat(pub.startsWith('ssh-ed25519 ') && pub===cfg.pin,'pin');
   const app=createPrivateKey({key:privateFile(cfg.appKey),passphrase:''});

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {generateKeyPairSync,sign,createHash} from 'node:crypto';
-import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
+import {chmodSync,mkdirSync,mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {checks,channel,validateManifest,prepare,repository,repoId,git,hash} from './proposal.mjs';
@@ -260,4 +260,30 @@ test('practice console rejects publishing, replay and foreign requests without a
     await post('/proof',input,{},403);
     await post('/approve',input,{},403);
   `],{env:{HOME:root,PATH:process.env.PATH}});
+});
+
+test('guest boot preflight checks private modes, matching public pin and suspension',t=>{
+  const {root,config}=fixture(t);
+  // Simulate the installed layout, with only the fixed key directory relocated.
+  const state=join(root,'.lemma-authority');
+  mkdirSync(state,{mode:0o700});
+  writeFileSync(join(root,'proposal.mjs'),readFileSync('authority/proposal.mjs'));
+  writeFileSync(join(root,'preflight.mjs'),readFileSync('deployment/preflight.mjs','utf8')
+    .replaceAll('/etc/lemma-authority',()=>root));
+  const release=join(root,'release'),appKey=join(root,'app.pem');
+  writeFileSync(release,readFileSync(config.signingKey),{mode:0o600});
+  const key=generateKeyPairSync('rsa',{modulusLength:2048});
+  writeFileSync(appKey,key.privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});
+  writeFileSync(join(state,'authority.json'),JSON.stringify({origin:'https://fixture.ts.net',
+    login:'owner@invalid',installationId:123,appId:'Test',signingKey:release,appKey,pin:config.pin}),{mode:0o600});
+  writeFileSync(join(state,'credential.json'),JSON.stringify({credential:'fixture',
+    publicKey:config.publicKey}),{mode:0o600});
+  const run=()=>execFileSync(process.execPath,['preflight.mjs','serve'],
+    {cwd:root,env:{HOME:root,PATH:process.env.PATH},stdio:'pipe'});
+  run();
+  chmodSync(appKey,0o644);
+  assert.throws(run);
+  chmodSync(appKey,0o600);
+  writeFileSync(join(state,'SUSPENDED'),'suspended');
+  assert.throws(run);
 });

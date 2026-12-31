@@ -1,5 +1,6 @@
 [Unit]
 Description=Independent Lemma release authority
+ConditionPathExists=!/var/lib/lemma-signer/.lemma-authority/SUSPENDED
 After=network-online.target tailscaled.service
 StartLimitIntervalSec=300
 StartLimitBurst=3
@@ -9,6 +10,7 @@ User=lemma-signer
 Group=lemma-signer
 WorkingDirectory=/opt/lemma-authority
 Environment=HOME=/var/lib/lemma-signer PATH=/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/usr/local/bin/node /opt/lemma-authority/preflight.mjs serve
 ExecStart=/usr/local/bin/node /opt/lemma-authority/server.mjs serve
 UMask=0077
 Restart=on-failure

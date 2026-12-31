@@ -28,7 +28,9 @@ const config = JSON.parse(readFileSync(join(root,'authority.json')));
 const origin = new URL(config.origin);
 requireThat(origin.protocol === 'https:' && origin.origin === config.origin && config.login &&
   Number.isSafeInteger(config.installationId) && config.appId,'Invalid configuration');
-const service = setup ? null : new Authority(root,{...config,...JSON.parse(readFileSync(credential))});
+const pinned = setup ? {} : JSON.parse(readFileSync(credential));
+const service = setup ? null : new Authority(root,{...config,
+  credential:pinned.credential,publicKey:pinned.publicKey});
 const assets = new Map([['/', ['index.html','text/html']],['/review.js',['review.js','text/javascript']],
   ['/style.css',['style.css','text/css']]]);
 let enrolling = false;

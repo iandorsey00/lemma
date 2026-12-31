@@ -42,6 +42,8 @@ case "$action" in
     fi
     exit;;
 --check|--status)
+    PATH="$PATH:/usr/sbin:/sbin"
+    export PATH
     echo "Platform $(uname -s) $(uname -m)"
     if [ -d "$app" ]; then
         echo 'Guest code present'
@@ -65,14 +67,20 @@ case "$action" in
 --install|--enroll|--practice|--start|--suspend|--uninstall)
     [ "$(id -u)" = 0 ] || fail 'Guest console administrator required'
     [ "${2:-}" = --owner-approved ] || fail 'Review PROVISIONING.md first. Requires --owner-approved.'
-    PATH=/usr/local/bin:/usr/bin:/bin
+    PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
     export PATH;;
 *) fail 'Use --check, --check-pin, --rehearse, --status, --install, --enroll, --practice, --start, --suspend, --backup, --restore or --uninstall';;
 esac
 [ "$(uname -sm)" = "Linux aarch64" ] && [ -d /run/systemd/system ] || fail 'Requires the dedicated systemd ARM64 guest'
 as_user() { runuser -u "$user" -- env -i HOME="$home" PATH="$PATH" "$@"; }
 case "$action" in
---suspend) as_user /usr/local/bin/node "$app/server.mjs" suspend; systemctl stop "$unit"; exit;;
+--suspend)
+    if ! as_user /usr/local/bin/node "$app/server.mjs" suspend; then
+        systemctl disable --now "$unit"
+        fail 'Service disabled. Suspension record failed. Investigate before restart.'
+    fi
+    systemctl stop "$unit"
+    exit;;
 --uninstall) systemctl disable --now "$unit"; echo 'Disabled and stopped. Code and private state retained.'; exit;;
 esac
 runtime
@@ -80,7 +88,7 @@ for tool in tailscale systemctl runuser ss; do need "$tool"; done
 [ -x /usr/local/bin/node ] && [ -x /usr/bin/ssh-keygen ] || fail 'Check fixed service executable paths'
 [ "$(df -Pk /var | awk 'END {print $4}')" -gt 2097152 ] || fail 'Need 2 GiB free'
 [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -gt 1500000 ] || fail 'Allocate 2 GiB RAM'
-[ "$(systemd-detect-virt --vm || true)" != none ] || fail 'Verify guest isolation'
+systemd-detect-virt --vm --quiet || fail 'Verify guest isolation'
 if ! systemctl is-active --quiet "$unit"; then
     [ -z "$(ss -H -lnt 'sport = :9341')" ] || fail 'Signer port occupied'
 fi
