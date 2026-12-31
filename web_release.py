@@ -11,6 +11,7 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,23 @@ JOB = DATA / "jobs/current"
 STATE = DATA / "release-state"
 HEALTH_TIMEOUT = 120
 TARGET = "web"
+
+
+def audit(root, event, version=None):
+    """Local outcome only. A full disk must never prevent revocation or recovery."""
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+        fd = os.open(root / "release-events", flags, 0o600)
+        try:
+            info = os.fstat(fd)
+            if (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                    and info.st_nlink == 1 and not info.st_mode & 0o077):
+                entry = dict(time=int(time.time()), event=event, version=version)
+                os.write(fd, (json.dumps(entry) + "\n").encode())
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
 
 
 def read(path):
@@ -452,6 +470,9 @@ def supervise():
                     if recover(job, progress):
                         saved["phase"] = "restored"
         write(STATE, saved)
+        audit(DATA, saved["phase"], job["release"]["version"])
+        if saved["phase"] == "restored" and not job["restore"]:
+            audit(DATA, "automatic-rollback", job["expected"])
         JOB.unlink()
 
 

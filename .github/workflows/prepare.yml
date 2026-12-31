@@ -2,12 +2,18 @@ name: Prepare unsigned release review
 on:
   workflow_dispatch:
     inputs:
+      pr:
+        description: Open pull request against dev/instances
+        required: true
+        type: number
       commit:
-        description: Reviewed full commit SHA
+        description: Reviewed full head SHA
         required: true
         type: string
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -15,26 +21,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Record immutable review inputs
+          sparse-checkout: authority
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build unsigned review from Git objects
         env:
-          EXPECTED_COMMIT: ${{ inputs.commit }}
-        run: |
-          python3 -I - <<'PY'
-          import hashlib, json, os, pathlib, re, subprocess
-          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          if not re.fullmatch("[0-9a-f]{40}", commit) or commit != os.environ["EXPECTED_COMMIT"]:
-              raise SystemExit("Expected the reviewed commit")
-          def blob(path):
-              return subprocess.check_output(["git", "show", commit + ":" + path])
-          manifest = blob("release-manifest.txt")
-          version = json.loads(manifest)["version"]
-          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-(?:rc|dev)\.[0-9]+)?", version):
-              raise SystemExit("Invalid version")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              print("## Unsigned release review", version, file=out)
-              print("Commit", commit, file=out)
-              for path in ["release-manifest.txt", "web_modules.txt", "macOS/Info.plist"]:
-                  print("\n", path, hashlib.sha256(blob(path)).hexdigest(), file=out)
-          PY
+          REVIEW_PR: ${{ inputs.pr }}
+          REVIEW_SHA: ${{ inputs.commit }}
+          REVIEW_TOKEN: ${{ github.token }}
+        run: node authority/prepare.mjs "$REVIEW_PR"

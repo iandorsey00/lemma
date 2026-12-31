@@ -17,6 +17,10 @@ Target 0.8.0 for the first read-only increment, pending approval. Preserve the d
 
 Prioritize the 0.7.3 maintenance bootstrap before 0.8.0 candidate rollout and Phase 7C conversation continuity. Validate the historical stable updater, signed channel transitions, browser-specific permissions and independent recovery on a test Mac. See [release operations](RELEASES.md). Native installation and independent signing-device provisioning remain separate milestones.
 
+## Phase 7D.2 · Independent release authorization
+
+The [signer prototype](AUTHORIZATION.md) adds unsigned proposals, an independent bilingual passkey review, pinned Git tag signing, publication verification and local audit records. Rehearse with a disposable GitHub App and iPhone before provisioning the isolated signing VM. Check recovery from lost phone, signing suspension and interrupted publication. Maintain separate controls for release authorization and per-account installation. Phase 7D.1 can ship on its own.
+
 ## Phase 7C · Conversation continuity (high)
 
 Store history on the Mac with explicit temporary sessions. Support desktop and mobile continuation, titles, rename, search, pins, export, single deletion and confirmed bulk deletion. Preserve independent memories. Add streaming, stop, retry, Markdown and code rendering. Handle concurrent edits, duplicate submissions and interrupted connections.
