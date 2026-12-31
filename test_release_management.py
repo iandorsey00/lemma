@@ -90,6 +90,82 @@ class Account(unittest.TestCase):
         (dest / "VERSION").write_text(job["release"]["version"])
         return dest
 
+    def test_quarantine_failed_recovery(self):
+        self.queue()
+        exchange = web.exchange
+
+        def fail_rollback(backup):
+            if web.installed(self.data) != "v0.7.3":
+                raise OSError
+            exchange(backup)
+
+        with patch.object(web, "prepare", self.candidate), patch.object(
+                web, "wait_for_health", return_value=False), patch.object(
+                web, "exchange", side_effect=fail_rollback):
+            web.supervise()
+        self.assertFalse(web.JOB.exists())
+        self.assertTrue(self.send("/software")["blocked"])
+        with self.assertRaises(ValueError):
+            self.offer()
+        web.supervise()
+        self.assertEqual(web.read(web.STATE)["phase"], "failed")
+
+    def test_lost_backup_after_restart(self):
+        self.queue()
+        with patch.object(web, "prepare", self.candidate), patch.object(
+                web, "wait_for_health", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            web.supervise()
+        shutil.rmtree(self.data / "previous-test")
+        self.live("v0.7.3")
+        with patch.object(web, "HEALTH_TIMEOUT", 0):
+            web.supervise()
+        self.assertTrue(self.send("/software")["blocked"])
+        self.assertFalse(web.JOB.exists())
+
+    def test_dependency_compiler_tests_packaging_and_self_test(self):
+        for failure in ("missing", "compiler", "tests", "package", "self-test"):
+            self.queue()
+            info = web.read(web.JOB)["release"]
+
+            def run(args, **kwargs):
+                if failure == "missing":
+                    raise FileNotFoundError
+                if (failure == "compiler" or args[-1] == "self-test" or
+                        failure == "tests" and args[-1] == "unittest"):
+                    raise subprocess.CalledProcessError(1, args)
+
+            def package(repo, destination, *args):
+                if failure == "package":
+                    raise ValueError
+                destination.mkdir()
+
+            with patch.object(web, "checkout", return_value=info), patch.object(
+                    subprocess, "run", run), patch.object(web, "package", package):
+                web.supervise()
+            self.assertEqual(web.installed(self.data), "v0.7.3")
+            self.assertEqual(web.read(web.STATE)["error"],
+                             "building" if failure in ("missing", "compiler") else "testing")
+
+    def test_preflight_failures_never_replace(self):
+        for free, error in [(0, AssertionError), (4*1024**3, TimeoutError), (4*1024**3, OSError)]:
+            self.queue()
+            with patch.object(shutil, "disk_usage", return_value=Mock(free=free)), patch.object(
+                    web, "checkout", side_effect=error) as fetch:
+                web.supervise()
+            self.assertEqual(fetch.called, bool(free))
+            self.assertEqual(web.installed(self.data), "v0.7.3")
+            self.assertEqual(web.read(web.STATE)["phase"], "failed")
+            self.assertFalse(web.JOB.exists())
+
+    def test_interrupted_fetch_is_not_retried(self):
+        self.queue()
+        with patch.object(web, "prepare", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            web.supervise()
+        with patch.object(web, "prepare") as build:
+            web.supervise()
+            build.assert_not_called()
+        self.assertEqual(web.read(web.STATE)["error"], "fetching")
+
     def test_permissions(self):
         with self.assertRaises(Rejected):
             self.send("/updates")

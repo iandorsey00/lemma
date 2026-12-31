@@ -54,3 +54,7 @@ Run `LEMMA_LOOPBACK_TEST=1 sh scripts/check.sh`. The historical tests run real s
 ## Native app boundary
 
 The desktop version is read from the current user's Applications/Lemma.app when available. Native updates remain locally confirmed. A later phase needs an authenticated app handoff, idle-state and unsaved-work checks, deferral until safe quit, signature and identity validation, relaunch readiness and independent app rollback. Require explicit version compatibility and reversible migration plans before coordinated installs. Never force-quit a working desktop session for a web update.
+
+### Unconfirmed recovery
+
+Software updates shows the pairing deadline, worker heartbeat, local model inventory, loaded supervisor and disk warnings to the update administrator. Model presence does not prove inference works. If rollback cannot be confirmed, the supervisor moves the job out of the launchd queue to Remote/interrupted-job and blocks further changes. Stop both agents locally, save that record and both trees, verify the known-good digest and restore the trusted version. Archive the marker outside Remote only after reconciling state and confirming health. Never requeue the file. Check pairing before extended travel. A pairing lasts 180 days.

@@ -253,6 +253,33 @@ def desktop():
     return None
 
 
+def readiness(until):
+    # Called only on the authenticated administration screen. No model requests.
+    result = dict(pairingExpires=until, lowSpace=shutil.disk_usage(DATA).free < 2 * 1024**3)
+    if sys.platform != "darwin" or ROOT != DATA / "app":
+        return result
+    import http.client
+    from local_intelligence import CHAT_MODEL
+    try:
+        label = "gui/" + str(os.getuid()) + "/local.intelligence.remote.recovery"
+        result["agent"] = (DATA / "Recovery/web_release.py").is_file() and subprocess.run(
+            ["/bin/launchctl", "print", label], timeout=2,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        result["agent"] = False
+    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=1)
+    try:
+        conn.request("GET", "/api/tags")
+        response = conn.getresponse()
+        result["model"] = response.status == 200 and any(
+            m["name"] == CHAT_MODEL for m in json.loads(response.read(262144))["models"])
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        result["model"] = False
+    finally:
+        conn.close()
+    return result
+
+
 def status(permission):
     saved = read(STATE)
     active = read(JOB)
@@ -269,6 +296,8 @@ def status(permission):
                 channels=channels(permission), phase=active.get("phase", saved.get("phase", "idle")),
                 busy=bool(active), target=active.get("release", {}).get("version"),
                 last=saved.get("last"), health=health.get("time"), running=health.get("version"),
+                failedAt=saved.get("failedAt"), backupAt=saved.get("backupAt"),
+                ready=healthy(current, 0), blocked=(DATA / "interrupted-job").exists(),
                 previous=previous.get("version"), error=saved.get("error"))
 
 
@@ -284,9 +313,9 @@ class Offer:
         with registry.locked() as state:
             permission = grant(state, generation)
         if path == "/software" and not body:
-            return status(permission)
+            return dict(status(permission), **readiness(state["browser"]["until"]))
         with lock(DATA / ".update-lock"):
-            if JOB.exists():
+            if JOB.exists() or (DATA / "interrupted-job").exists():
                 raise ValueError("Installation in progress")
             if path == "/cancel" and not body:
                 self.pending = None
@@ -363,7 +392,7 @@ class Offer:
 def healthy(version, since):
     mark = read(DATA / "health")
     return (mark.get("version") == version and mark.get("started", 0) >= since
-            and time.time() - mark.get("time", 0) < 40)
+            and 0 <= time.time() - mark.get("time", 0) < 40)
 
 
 def wait_for_health(version, since):
@@ -439,41 +468,53 @@ def recover(job, progress):
 
 def supervise():
     with lock(DATA / ".update-lock"):
-        job = read(JOB)
-        if not job:
+        if not JOB.exists():
             return
-        saved = read(STATE)
-
-        def progress(phase):
-            job["phase"] = phase
-            write(JOB, job)
-
         try:
-            if job["phase"] == "downloading":
-                activate(job, saved, progress)
-            if job["phase"] not in ("installing", "restarting", "checking_health"):
-                raise ValueError("Interrupted job")
-            version = job["release"]["version"]
-            if installed(DATA) != version:
-                raise ValueError("Exchange interrupted")
-            progress("checking_health")
-            if not wait_for_health(version, job["since"]):
-                raise TimeoutError("Worker not ready")
-            saved.update(phase="restored" if job["restore"] else "completed",
-                         last=time.time(), previous=job["backup"])
-            saved.pop("error", None)
+            run_job()
         except Exception:
-            saved.update(phase="failed", error=job["phase"])
-            if job["phase"] in ("installing", "restarting", "checking_health", "rolling_back"):
-                if (job["phase"] != "installing"
-                        or digest(slot(job["backup"]["slot"])) == job["backup"]["digest"]):
-                    if recover(job, progress):
-                        saved["phase"] = "restored"
-        write(STATE, saved)
-        audit(DATA, saved["phase"], job["release"]["version"])
-        if saved["phase"] == "restored" and not job["restore"]:
-            audit(DATA, "automatic-rollback", job["expected"])
-        JOB.unlink()
+            # A malformed journal or failed rollback must not keep QueueDirectories hot.
+            JOB.rename(DATA / "interrupted-job")
+            write(STATE, dict(phase="failed", error="rolling_back", failedAt=time.time()))
+
+
+def run_job():
+    job = read(JOB)
+    saved = read(STATE)
+
+    def progress(phase):
+        job["phase"] = phase
+        write(JOB, job)
+
+    try:
+        if job["phase"] == "downloading":
+            progress("fetching")
+            activate(job, saved, progress)
+        if job["phase"] not in ("installing", "restarting", "checking_health"):
+            raise ValueError("Interrupted job")
+        version = job["release"]["version"]
+        if installed(DATA) != version:
+            raise ValueError("Exchange interrupted")
+        progress("checking_health")
+        if not wait_for_health(version, job["since"]):
+            raise TimeoutError("Worker not ready")
+        saved.update(phase="restored" if job["restore"] else "completed",
+                     last=time.time(), backupAt=job["since"], previous=job["backup"])
+        saved.pop("error", None)
+    except Exception:
+        saved.update(phase="failed", failedAt=time.time(), error=job["phase"])
+        if job["phase"] in ("installing", "restarting", "checking_health", "rolling_back"):
+            if (job["phase"] != "installing"
+                    or digest(slot(job["backup"]["slot"])) == job["backup"]["digest"]):
+                if recover(job, progress):
+                    saved["phase"] = "restored"
+                else:
+                    raise RuntimeError("Recovery unconfirmed")
+    write(STATE, saved)
+    audit(DATA, saved["phase"], job["release"]["version"])
+    if saved["phase"] == "restored" and not job["restore"]:
+        audit(DATA, "automatic-rollback", job["expected"])
+    JOB.unlink()
 
 
 if __name__ == "__main__":
