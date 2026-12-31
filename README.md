@@ -193,14 +193,9 @@ For a developer installation on macOS, copy the reviewed source tree without Git
 
 ### Read-only Personal sources
 
-Use the trusted login service. The foreground preview and ordinary chat stay stateless. On the Mac, pair your browser first, then run the installed script under the same account.
+The 0.8.0 development target includes a Mac control panel for the trusted browser service. After pairing, open **Personal → Remote access…** (**个人 → 远程访问…**) in the Mac sidebar. Each switch takes effect immediately for the current browser. Use **Turn off all sources** to withdraw every grant. A replacement pairing starts with all switches off.
 
-```zsh
-remote="$HOME/Library/Application Support/Lemma/Remote"
-python3 -IB "$remote/app/remote_service.py" access
-```
-
-Enter the exact space-separated set of sources to allow, for example `memories notes`. This replaces the current grant. Enter `off` to withdraw all sources immediately. Replacing or revoking the browser clears its grants. Reload Safari after a change to refresh the picker. Select one source for a question. The next question defaults to Temporary. Previous replies stay visible until you clear the chat or leave the page.
+Reload Safari after changing permissions. Pick one source for the next question. The picker resets to Temporary after sending. Earlier replies remain visible until you clear the chat or leave the page. The foreground preview stays stateless.
 
 | Source | What the paired browser can ask about |
 | --- | --- |
@@ -210,13 +205,26 @@ Enter the exact space-separated set of sources to allow, for example `memories n
 | `notes` | Private reference text placed in `Remote/Notes`. |
 | `documents` | Approved text placed in `Remote/Documents`. |
 
-For each library, create the corresponding directory under the private Remote directory with mode 700. Place only approved, account-owned UTF-8 .txt or .md files directly inside with mode 600. Future files there are included automatically. Linked files and subfolders are excluded. The worker scans on demand with the desktop file and passage limits. Ask by keyword or give a filename for a summary. Check cited filenames and locations. Large files may receive partial coverage. Copies are independent of desktop originals.
+Under **Read-only libraries**, choose Documents or Reference notes. Select **Add file…** or **Add folder…**, review the selection and approve the copy. Lemma creates private snapshots under the current account. Importing files leaves the permission switches as they were. With the corresponding switch enabled, approved files become available immediately.
+
+- A folder approval takes one snapshot of its directly contained, account-owned UTF-8 .txt and .md files. Hidden files, links and subfolders are excluded. Later changes and new files in the original folder require another approval.
+- Each library supports up to 250 files, 8 MiB per file, 32 MiB total and 5,000 passages. Duplicate names block the batch. To refresh a copy, remove it first and approve the new version.
+- **Remove** moves the selected library copy to a private `Remote/removed-*` archive. The original stays in place. Existing private files placed directly in the worker's Notes or Documents directories also appear in the library. Treat those directories as shared with any browser granted that source.
+- Ask by keyword or give a filename for a summary. Review cited filenames and locations. Large files may receive partial coverage.
 
 Treat each grant as permission to learn information from that entire source through repeated questions. The phone receives answers and passage labels. The worker accepts no client path, scope, account, listing or write command. Document and note questions run without profile or memory context. The server rechecks authorization before returning results. Revocation cannot recall displayed text or stop inference already running.
 
+#### Upgrading from 0.7.1
+
+0.8.0 is a development target pending approval. Version 0.7.2 is reserved for desktop changes. After a signed release is approved, use **Updates → Check web updates** or the paired phone updater to confirm the worker version. Install the native app separately for the Mac controls. Existing settings, trust and libraries live outside the replaced code. A developer installation needs the package's VERSION marker for the Mac sheet to detect the worker.
+
+The deployed updater selects the newest stable tag, so an intermediate release could be skipped. The 0.8.0 worker keeps its Python runtime within the 0.7.1 file set, including retrieval in `chat_contract.py`. Both the old worker and the old native updater can stage it directly. The regression fixture in `scripts/fixtures/web_release_071.py` preserves the original packaging functions from commit `342da1b` for shallow checkouts.
+
+Starting with the 0.8.0 updater, add worker module names to the candidate's `web_modules.txt`. The updater authenticates the signed tag with the pinned key, checks the version, runs the suite, validates module names and explicit asset paths, compiles packaged Python and runs the staged worker self-test before swapping directories. Extra checkout files stay out of the package. Keep testing the oldest supported direct upgrade. A browser still on 0.7.1 cannot interpret a new manifest. For future releases requiring extra modules, update the native updater first if the legacy package test fails.
+
 #### Mac verification and rollback
 
-Test in an isolated macOS account first. Use the developer installation above with the reviewed branch, or stage a complete reviewed worker package with the existing pinned key and compiled verifier. Keep a backup of the previous app directory. Run `LEMMA_LOOPBACK_TEST=1 sh scripts/check.sh` on macOS. Check `status` and `check-chat` with Ollama running. Pair over private Serve, verify temporary chat, then grant one source at a time using fictional, distinct Personal, Work and second-account markers. Check citations, inference labels and absence of unrelated markers. Disable access mid-answer, then re-pair and verify grants are empty. Repeat after user switching and service restart.
+Test in an isolated macOS account first. Stage a complete reviewed worker package using `web_release.package` with the existing pinned key and compiled verifier. Build the matching native app separately. Keep a backup of the previous app directory. Run `LEMMA_LOOPBACK_TEST=1 sh scripts/check.sh` on macOS. Check `status` and `check-chat` with Ollama running. Pair over private Serve, verify temporary chat, then grant one source at a time using fictional, distinct Personal, Work and second-account markers. Check citations, inference labels and absence of unrelated markers. Try both English and Simplified Chinese. Import a file and a folder, edit an original, verify the snapshot, then remove it and check that it disappears from retrieval. Disable access mid-answer, then re-pair and verify grants are empty. Repeat after user switching and service restart.
 
 For rollback, turn access off, run the installed worker's `stop` command, restore the previous Remote/app directory and run its `start` and `pair` commands. Keep the private parent directory and account stores in place. A signed release is required for distribution through the web updater.
 

@@ -79,7 +79,10 @@ def matching_memories(question, inferred):
 def library(root, mode):
     parent = private_directory(None, root)
     try:
-        fd = private_directory(parent, LIBRARIES[mode])
+        try:
+            fd = private_directory(parent, LIBRARIES[mode])
+        except FileNotFoundError:
+            return Index([])
         try:
             if not all(memory.private(os.fstat(d)) for d in (parent, fd)):
                 raise PermissionError("Private library required")

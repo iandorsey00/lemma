@@ -81,6 +81,15 @@ class RemoteSettingsTests(unittest.TestCase):
         self.assertEqual(original.read_text(), "Winter")
         self.assertEqual(next(self.root.glob("removed-*/计划.md")).read_text(), "Autumn 秋天")
 
+    def test_empty_or_unsafe_library_does_not_prevent_revocation(self):
+        from chat_contract import library
+        self.change("access", access=["notes"])
+        self.assertEqual(library(self.root, "notes").passages, [])
+        (self.root / "Notes").symlink_to(self.source)
+        self.change("access", access=[])
+        self.assertEqual(self.state["access"], [])
+        self.assertNotIn("notes", self.state["libraries"])
+
     def test_single_file_and_batch_failure(self):
         path = self.source / "sample.md"
         path.write_text("One")

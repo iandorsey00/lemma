@@ -98,10 +98,11 @@ class Instances(unittest.TestCase):
             offer=send("/updates",{})
             with self.assertRaises(ValueError):
                 send("/install",dict(confirm="v0.9.0",token=offer["token"]))
-            with patch("web_release.time.monotonic",return_value=1):
-                stale=send("/updates",{})
-            with self.assertRaises(ValueError):
-                send("/install",dict(confirm=stale["latest"],token=stale["token"]))
+            with patch("web_release.time.monotonic", return_value=1) as clock:
+                stale = send("/updates", {})
+                clock.return_value = 182
+                with self.assertRaises(ValueError):
+                    send("/install", dict(confirm=stale["latest"], token=stale["token"]))
             stage.assert_not_called()
             offer=send("/updates",{})
             req=dict(confirm=offer["latest"],token=offer["token"])
