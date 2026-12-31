@@ -68,6 +68,8 @@ def run(browser, locale, root):
             return route.fulfill(status=exc.status, json={})
 
     def answer(*args):
+        if args[1]["question"] == "Test validation" and history.model.ACTIVE_PLAN.get().choice == "fast":
+            raise history.conversation.TranslationError("polarity")
         history.model.ACTIVE_STREAM.get().write("Hello")
         if args[1]["question"] == "Wait for cancellation":
             for _ in range(500):
@@ -90,6 +92,14 @@ def run(browser, locale, root):
         page.select_option("#preference", "fast")
         page.click("#saveDefault")
         page.click("#models summary")
+        page.fill("#question", "Test validation")
+        page.click("#chat button")
+        page.get_by_text("使用高质量重试" if china else "Retry with Quality", exact=True).click()
+        page.wait_for_selector("#log table")
+        assert page.inner_text("#chosen") == ("高质量" if china else "Quality")
+        page.reload()
+        page.wait_for_selector("#chat")
+        assert page.inner_text("#chosen") == ("快速" if china else "Fast")
         page.fill("#question", "Example")
         page.click("#chat button")
         page.wait_for_selector("#log table")

@@ -48,7 +48,7 @@ python3 -B local_intelligence.py . chat --semantic
 
 Choose Quality, Fast or Automatic under **Lemma → Settings** for new chats. In paired Safari expand **Model** above the composer and use **Use for new chats**. The Mac and each browser have their own default. In a saved chat the selector changes that conversation on both upgraded clients. Quality stays the initial default. Work remains Mac-only.
 
-An explicit output language applies to the current request. For checked translation, put the instruction first and the source after a colon or line break. For example, `请翻译成英文：请检查设备 DEMO-X742，工单编号 TEST-0194。` For a saved follow-up try “Translate the previous answer into Mandarin.” Direct translations wait for validation before display.
+An explicit output language applies to the current request. For checked translation, put the instruction first and the source after a colon or line break. For example, `请翻译成英文：请检查设备 DEMO-X742，工单编号 TEST-0194。` For a saved follow-up try “Translate the previous answer into Mandarin.” Direct translations and recognized strict output requests wait for validation before display. If Fast fails a check, you can choose Quality and retry.
 
 See [model configuration and local evaluation](MODELS.md) for routing, privacy, limitations and a copyable verification checklist.
 

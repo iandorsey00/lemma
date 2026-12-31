@@ -23,7 +23,7 @@ Prioritize the 0.7.3 maintenance bootstrap before 0.8.0 candidate rollout and Ph
 
 ## Phase 7E · Model selection and language reliability (0.9.1-rc.1 draft)
 
-Stacked on conversation continuity. Keep Quality as default pending [independent local evaluation](MODELS.md). Verify Fast and Automatic, protected translation, mixed-version history, cancellation, latency and memory pressure with both accounts before promotion. Keep signer review independent. Advanced memory intelligence follows this work.
+Stacked on conversation continuity. Keep Quality as default pending [independent local evaluation](MODELS.md). Verify Fast and Automatic, protected translation, mixed-version history, cancellation, latency and memory pressure with both accounts before promotion. Phase 7E.1 adds bounded inference, stricter output checks and matched prompt benchmarks. Require measured warm latency, swap and bilingual results before accepting the tuning. Keep signer review independent. Advanced memory intelligence follows this work.
 
 ## Phase 7D · Unattended reliability (critical before travel)
 

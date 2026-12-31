@@ -11,6 +11,7 @@ from pathlib import Path
 import stat
 import sys
 import time
+import threading
 import unicodedata
 
 from identity import ACTIVE_IDENTITY
@@ -111,7 +112,8 @@ def assignments():
     """Only an account owner can map modes to local tags and context sizes."""
     from conversation import PROFILE, preference
     from identity import check_parent
-    config = dict(fast=MODEL, quality=CHAT_MODEL, fast_context=16384, quality_context=8192)
+    config = dict(fast=MODEL, quality=CHAT_MODEL, fast_context=8192, quality_context=8192,
+                  keep_alive_seconds=90)
     try:
         check_parent(PROFILE.parent)
         folder = PROFILE.parent
@@ -128,6 +130,8 @@ def assignments():
     if type(data) is not dict or set(data) - set(config):
         raise Unavailable()
     config.update(data)
+    if type(config["keep_alive_seconds"]) is not int or not 15 <= config["keep_alive_seconds"] <= 300:
+        raise Unavailable()
     for key in ("fast", "quality"):
         name, size = config[key], config[key+"_context"]
         if (type(name) is not str or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*(?:/[a-zA-Z0-9._-]+)?:[a-zA-Z0-9._-]+", name)
@@ -154,7 +158,7 @@ def inventory(endpoint, configured):
 
 class ModelPlan:
     def __init__(self, mode, question, history=(), documents=False, config=None):
-        from conversation import TRANSLATE, PRECISE
+        from conversation import TRANSLATE, PRECISE, STRUCTURED, target_language, task_parts
         if mode not in MODES:
             raise ValueError("Choose an installed local model.")
         self.config = assignments() if config is None else config
@@ -163,12 +167,13 @@ class ModelPlan:
         self.choice = mode
         self.warm = None
         self.retries = 0
+        self.diagnostics = False
         if mode == "automatic":
             if documents:
                 self.reason = "documents"
             elif TRANSLATE.search(question):
                 self.reason = "translation"
-            elif PRECISE.search(question):
+            elif PRECISE.search(question) or STRUCTURED.search(question) or target_language(task_parts(question)[0]):
                 self.reason = "precision"
             elif (len(question.encode()) > 450 or len(history) > 4 or
                   len(json.dumps(history, ensure_ascii=False).encode()) > 3500):
@@ -192,8 +197,9 @@ class ModelPlan:
         tags = {self.config["fast"], self.config["quality"]}
         available = inventory("tags", tags)
         loaded = None
-        with contextlib.suppress(Unavailable):
-            loaded = inventory("ps", tags) & available
+        if self.diagnostics or (self.mode == "automatic" and self.reason == "short"):
+            with contextlib.suppress(Unavailable):
+                loaded = inventory("ps", tags) & available
         if self.mode == "automatic":
             if self.name not in available:
                 self.choice = "quality" if self.choice == "fast" else "fast"
@@ -206,6 +212,14 @@ class ModelPlan:
         self.ready = True
 
 
+def serialize(payload):
+    # Keep a stable prefix for consecutive turns. Never cache prompts locally.
+    ordered = {k: v for k, v in payload.items() if k != "question"}
+    if "question" in payload:
+        ordered["question"] = payload["question"]
+    return json.dumps(ordered, ensure_ascii=False, separators=(",", ":"))
+
+
 def fit_context(system, payload, context):
     # Conservative byte estimate for common bilingual prose. Reserve output and framing.
     capacity = (context - 1024 - 256) * 2
@@ -214,35 +228,41 @@ def fit_context(system, payload, context):
     for field in ("history", "evidence"):
         if field in data:
             data[field] = list(data[field])
-    def size():
-        return len(json.dumps(data, ensure_ascii=False).encode())
-    while size() > room and data.get("history"):
-        data["history"].pop(0)
-    while size() > room and len(data.get("evidence", ())) > 1:
-        data["evidence"].pop()
-    if size() > room:
+    remaining = len(serialize(data).encode())
+    for field, minimum in (("history", 0), ("evidence", 1)):
+        while remaining > room and len(data.get(field, ())) > minimum:
+            removed = data[field].pop(0 if field == "history" else -1)
+            remaining -= len(json.dumps(removed, ensure_ascii=False, separators=(",", ":")).encode()) + bool(data[field])
+    if remaining > room:
         raise ContextLimit()
     return data
 
 
 def chat(system, payload, schema=None):
-    from conversation import output_task, TranslationError
+    from conversation import output_task, TranslationError, OutputError
     stream = ACTIVE_STREAM.get() if schema is None else None
     plan = ACTIVE_PLAN.get()
+    measured = stream and plan and plan.diagnostics
     task = None
     if not schema:
         system, payload, task = output_task(system, payload)
     if plan:
         if stream and getattr(stream, "cancelled", lambda: False)():
             raise InterruptedError
+        started = time.perf_counter()
         plan.prepare()
+        if measured:
+            stream.stats.update(discovery_s=time.perf_counter()-started,
+                                path=task.kind if task else "stream", validation_s=0.0,
+                                configured_context=plan.context)
     for attempt in range(2):
         if stream and getattr(stream, "cancelled", lambda: False)():
             raise InterruptedError
         if attempt:
             if plan:
                 plan.retries += 1
-            system += "\nRetry. Check target language, line breaks and each exact ZX token. No preamble."
+            system += ("\nRetry. Preserve all clauses, negations, line breaks and exact ZX tokens."
+                       if task.kind == "translation" else "\nRetry. Follow the required output language and format exactly.")
         ctx = plan.context if plan else (8192 if ACTIVE_MODEL.get() == CHAT_MODEL else 16384)
         fitted = fit_context(system, payload, ctx)
         if stream:
@@ -251,13 +271,18 @@ def chat(system, payload, schema=None):
             payload["evidence"][:] = fitted["evidence"]
         body = dict(
             model=plan.name if plan else ACTIVE_MODEL.get(), stream=stream is not None,
-            think=False, keep_alive="3m",
+            think=False, keep_alive=(str(plan.config.get("keep_alive_seconds", 90))+"s" if plan else "3m"),
             options=dict(num_ctx=ctx, num_predict=1024, temperature=0 if schema or task else 0.25),
             messages=[dict(role="system", content=system),
-                      dict(role="user", content=json.dumps(fitted, ensure_ascii=False))],
+                      dict(role="user", content=serialize(fitted))],
         )
         if schema:
             body["format"] = schema
+        elif task and task.kind == "json":
+            body["format"] = "json"
+        if measured and not attempt:
+            stream.stats.update(preparation_s=time.perf_counter()-stream.start-stream.stats["discovery_s"],
+                                prompt_bytes=sum(len(m["content"].encode()) for m in body["messages"]))
         if stream:
             stream.hold = bool(task)
         try:
@@ -272,12 +297,18 @@ def chat(system, payload, schema=None):
             text = re.sub(r"<think>.*?(?:</think>|$)", "", text, flags=re.S | re.I)
         if not task:
             return text
+        started = time.perf_counter()
         try:
             text = task.restore(text)
-        except TranslationError:
+        except (TranslationError, OutputError) as exc:
+            if measured:
+                stream.stats["last_rejection"] = exc.status
             if attempt:
                 raise
             continue
+        finally:
+            if measured:
+                stream.stats["validation_s"] += time.perf_counter()-started
         if stream:
             if getattr(stream, "cancelled", lambda: False)():
                 raise InterruptedError
@@ -286,11 +317,35 @@ def chat(system, payload, schema=None):
         return text
 
 
+# Keep embeddings and chat from starting competing inference in this worker.
+# Ollama remains the scheduler across processes and accounts.
+_INFERENCE = threading.BoundedSemaphore(1)
+
+
 def request(endpoint, body):
+    stream = ACTIVE_STREAM.get()
+    cancelled = getattr(stream, "cancelled", lambda: False)
+    deadline = time.monotonic() + 30
+    while not _INFERENCE.acquire(timeout=.2):
+        if cancelled():
+            raise InterruptedError
+        if time.monotonic() >= deadline:
+            raise Overloaded()
+    try:
+        if cancelled():
+            raise InterruptedError
+        return _request(endpoint, body)
+    finally:
+        _INFERENCE.release()
+
+
+def _request(endpoint, body):
     plan = ACTIVE_PLAN.get()
     with contextlib.closing(
         http.client.HTTPConnection("127.0.0.1", 11434, timeout=120)
     ) as conn:
+        if endpoint == "embed":
+            body = dict(body, keep_alive="60s")
         conn.request(
             "POST",
             "/api/" + endpoint,
@@ -301,7 +356,6 @@ def request(endpoint, body):
         if endpoint == "chat" and getattr(stream, "cancelled", None) and getattr(conn, "sock", None):
             # Wake even a blocked first-token read when a different client stops this turn.
             import socket
-            import threading
             done, sock = threading.Event(), conn.sock
 
             def monitor():
@@ -405,6 +459,8 @@ class Stream:
         self.pending = ""
         self.hold = False
         self.metrics = {}
+        self.stats = {}
+        self.attempts = []
 
     def write(self, chunk, final=False):
         self.pending += chunk
@@ -427,7 +483,10 @@ class Stream:
             if self.emit is None:
                 print(piece, end="", flush=True)
             else:
+                start = time.perf_counter()
                 self.emit(piece)
+                if self.stats:
+                    self.stats["callback_s"] = self.stats.get("callback_s", 0) + time.perf_counter()-start
             self.events += 1
 
     def read(self, response):
@@ -467,6 +526,8 @@ class Stream:
             if event.get("done") is True:
                 self.metrics = {k: event[k] for k in ("load_duration", "prompt_eval_duration",
                     "eval_duration", "prompt_eval_count", "eval_count") if type(event.get(k)) is int}
+                if self.stats:
+                    self.attempts.append(self.metrics)
                 if not self.hold:
                     self.write("", final=True)
                     self.end = time.perf_counter()

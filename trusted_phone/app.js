@@ -163,6 +163,10 @@ const strings={
   waiting:tr('Waiting for or loading local model…','正在等待或加载本地模型…'),
   unavailable:tr('Model unavailable · Check Ollama or switch modes','模型不可用 · 请检查 Ollama 或切换模式'),
   translation_failed:tr('Translation check failed · Shorten the source or try Quality','翻译检查失败 · 请缩短原文或尝试高质量'),
+  incomplete:tr('Translation may omit text · Select Quality and retry','译文可能有遗漏 · 请选择高质量后重试'),
+  polarity:tr('Negation may have changed · Select Quality and retry','否定含义可能有误 · 请选择高质量后重试'),
+  preservation:tr('Protected text or layout changed · Select Quality and retry','受保护的文字或格式有变化 · 请选择高质量后重试'),
+  format_failed:tr('Output language or format check failed · Select Quality and retry','输出语言或格式检查失败 · 请选择高质量后重试'),
   context_limit:tr('Context too large · Shorten the source','上下文过长 · 请缩短原文'),
   busy:tr('Local model busy · Retry shortly','本地模型正忙 · 请稍后重试'),
   generating:tr('Generating…','生成中…'),completed:tr('Completed','已完成'),
@@ -594,6 +598,14 @@ async function temporaryQuestion(text,source){
       if(stick)main.scrollTop=main.scrollHeight;
       if(result.status!=='generating'){
         statusMessage(strings[result.status]);
+        if(result.choice==='fast'&&['translation_failed','incomplete','polarity','preservation','format_failed'].includes(result.status)){
+          button(reply,tr('Retry with Quality','使用高质量重试'),()=>{
+            if(id===view&&!liveKey){
+              temporaryModel='quality';
+              temporaryQuestion(text,source);
+            }
+          },'quiet');
+        }
         button(reply,tr('Retry / regenerate','重试 / 重新生成'),()=>{
           if(!liveKey)temporaryQuestion(text,source)
         },'quiet');
