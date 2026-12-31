@@ -522,9 +522,12 @@ class Temporary:
             if job["status"] == "generating":
                 job["status"] = "failed"
         finally:
+            # Keep only an identity marker in the timer, never the cleared payload.
+            marker = object()
+            job["expiry"] = marker
             def clear():
                 with self.lock:
-                    if self.job is job:
+                    if self.job and self.job.get("expiry") is marker:
                         self.job = None
             timer = threading.Timer(60, clear)
             timer.daemon = True
