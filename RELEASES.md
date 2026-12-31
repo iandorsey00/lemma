@@ -68,3 +68,9 @@ shasum -a 256 scripts/build-mac.zsh
 ```
 
 Draft build script digest is `6cb58159ae330ed46053d4e5dc33693224e79ec63acdff9350f25b861543adc8`. Recheck after integration. Extend the deployment backup kit separately before relying on it for conversation data.
+
+## 0.9.1-rc.1 model controls
+
+Follow the 0.9.0 release line. Recheck exact ancestry, push evidence, deployment rehearsal and independent signer approval before any release. The native build script, worker module allowlist, signed release manifest format and verification policy are unchanged from #5. The pending build pin decision in #6 still applies. This branch adds no signer exception.
+
+The first new reader adds a defaulted chats.preference column within history format 2 after backing up existing stores. Earlier readers query named columns and leave the extension intact. They ignore the override and retain their previous selection behavior. Install both components separately to synchronize modes. Code rollback never restores an older conversation database. Verify both scopes with the [recovery kit](https://github.com/iandorsey00/lemma/pull/7). Its historical journey currently targets 0.9.0-rc.1. Refresh the pinned release rehearsal independently for the final 0.9.1 proposal. The optional models.json owner configuration and device defaults are separate from the account snapshot allowlist.

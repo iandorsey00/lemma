@@ -4,12 +4,22 @@ import UniformTypeIdentifiers
 
 private struct SavedTurn: Decodable, Identifiable {
   let id, question, answer, status: String
+  let model: String?
   let seq, superseded: Int
   let created: Double
   let refs: [String]
 
   var label: String {
     switch status {
+    case "unavailable": return tr("Model unavailable · Check Ollama or switch modes", "模型不可用 · 请检查 Ollama 或切换模式")
+    case "translation_failed": return tr("Translation check failed · Shorten the source or try Quality", "翻译检查失败 · 请缩短原文或尝试高质量")
+    case "incomplete": return tr("Translation may omit text · Select Quality and retry", "译文可能有遗漏 · 请选择高质量后重试")
+    case "polarity": return tr("Negation may have changed · Select Quality and retry", "否定含义可能有误 · 请选择高质量后重试")
+    case "preservation": return tr("Protected text or layout changed · Select Quality and retry", "受保护的文字或格式有变化 · 请选择高质量后重试")
+    case "format_failed": return tr("Output language or format check failed · Select Quality and retry", "输出语言或格式检查失败 · 请选择高质量后重试")
+    case "context_limit": return tr("Context too large · Shorten the source", "上下文过长 · 请缩短原文")
+    case "busy": return tr("Local model busy · Retry shortly", "本地模型正忙 · 请稍后重试")
+    case "generating" where answer.isEmpty: return tr("Waiting or loading…", "等待或加载中…")
     case "generating": return tr("Generating…", "生成中…")
     case "stopped": return tr("Stopped", "已停止")
     case "interrupted": return tr("Interrupted", "已中断")
@@ -20,7 +30,7 @@ private struct SavedTurn: Decodable, Identifiable {
 }
 
 private struct SavedInfo: Decodable, Identifiable {
-  let id, title, source: String
+  let id, title, source, preference: String
   let rev, pinned, archived: Int
   let updated: Double
   let match: Int?
@@ -154,7 +164,7 @@ struct SavedChats: View {
     guard !pending else { return }
     let selected = current
     var fields = extra
-    if op != "create" {
+    if op == "create" { fields["preference"] = model } else {
       fields["id"] = selected?.id
       fields["rev"] = selected?.rev
     }
@@ -198,7 +208,7 @@ struct SavedChats: View {
     pending = true
     Task {
       let result = await call(retry ? "retry" : "send",
-        ["id": item.id, "rev": item.rev, "text": question, "token": UUID().uuidString.lowercased(), "model": model])
+        ["id": item.id, "rev": item.rev, "text": question, "token": UUID().uuidString.lowercased()])
       if result == nil && !retry && draft.isEmpty && current?.id == item.id { draft = question }
       pending = false
       await refresh()
@@ -272,6 +282,7 @@ struct SavedChats: View {
               HStack {
                 Text(name).bold()
                 Text(turn.label).foregroundStyle(.secondary)
+                if let actual = turn.model { Text(actual).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 Spacer()
                 Text(Date(timeIntervalSince1970: turn.created), style: .time)
                 Button {
@@ -302,7 +313,12 @@ struct SavedChats: View {
       HStack {
         Text(current?.display ?? name).font(.title3.bold()).lineLimit(1)
         Spacer()
-        if let item = current { menu(item) }
+        if let item = current {
+          ModelPicker(selection: Binding(get: { item.preference },
+            set: { change("select", ["preference": $0]) }))
+            .disabled(pending || running || item.unavailable == true)
+          menu(item)
+        }
         Button(tr("Done", "完成")) { dismiss() }
       }
       if let item = current {

@@ -28,6 +28,7 @@ import WebKit
           en:'Preview <img>',zh:'预览 <img>'},confirmation:{action:'install'}} : sample;
       display({name:'Demo',history:['read','write']});
       const cn = document.documentElement.lang === 'zh-Hans';
+      if (el('models').hidden || el('chosen').textContent !== (cn?'高质量':'Quality')) return false;
       if (el('historyButton').hidden || !el('titleBar').textContent.includes(cn?'临时':'Temporary')) return false;
       selected={id:'sample',title:'旅行',rev:2,source:''};
       timeline=[{id:'turn',seq:1,question:'Hello',status:'completed',answer:'**蓝色** <img src=x>',created:123}];

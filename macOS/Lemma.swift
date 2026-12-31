@@ -31,7 +31,7 @@ struct ReplyView: View {
       if running && turn.answer.isEmpty {
         HStack {
           ProgressView().controlSize(.small)
-          Text(tr("Waiting for local model…", "正在等待本地模型回复…")).foregroundStyle(.secondary)
+          Text(tr("Waiting for or loading local model…", "正在等待或加载本地模型…")).foregroundStyle(.secondary)
         }
       } else {
         Text(formatted(turn.answer)).textSelection(.enabled).lineSpacing(5).fixedSize(
@@ -74,16 +74,24 @@ struct ReplyView: View {
   }
 }
 
+struct ModelPicker: View {
+  @Binding var selection: String
+  var body: some View {
+    Picker(tr("Model", "模型"), selection: $selection) {
+      ForEach(["quality", "fast", "automatic"], id: \.self) { mode in
+        Text(modeName(mode)).tag(mode)
+      }
+    }.labelsHidden().pickerStyle(.menu).fixedSize()
+      .help(tr("Quality for precision, Fast for short questions, Automatic chooses locally.",
+               "高质量适合精确任务，快速适合简短问题，自动模式在本地选择。"))
+  }
+}
+
 struct Workspace: View {
   @ObservedObject var app: Controller
   @ObservedObject var updates: Updates
   @FocusState private var focused: Bool
   @LocalState private var columns: NavigationSplitViewVisibility = .all
-  private let models = ["qwen3.5:27b", "qwen3.5:9b"]
-  private func modelLabel(_ name: String) -> String {
-    name == models[0] ? "Qwen 3.5 · 27B" : "Qwen 3.5 · 9B"
-  }
-
   private var knowledge: URL {
     FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent(".config/local-intelligence/knowledge", isDirectory: true)
@@ -299,9 +307,8 @@ struct Workspace: View {
       }
       .toolbar {
         ToolbarItem(placement: .principal) {
-          Picker(tr("Model", "模型"), selection: $app.model) {
-            ForEach(models, id: \.self) { m in Text(modelLabel(m)).tag(m) }
-          }.labelsHidden().pickerStyle(.menu).fixedSize().disabled(app.busy)
+          ModelPicker(selection: $app.model).disabled(app.busy)
+
         }
       }
     }
@@ -312,7 +319,7 @@ struct Workspace: View {
     .navigationTitle(app.assistantName).frame(minWidth: 820, minHeight: 560)
     .sheet(isPresented: $app.memoryVisible) { MemoryView(app: app) }
     .sheet(isPresented: $savedVisible) {
-      SavedChats(scope: app.scope, name: app.assistantName, model: app.model)
+      SavedChats(scope: app.scope, name: app.assistantName, model: app.defaultModel)
     }
     .sheet(isPresented: $remoteVisible) { RemoteAccessSheet() }
     .sheet(isPresented: $updates.showing) { UpdateSheet(updates: updates) }
@@ -341,6 +348,15 @@ struct LemmaApp: App {
             .disabled(controller.busy || controller.memoryVisible || updates.installing)
         }
       }
+    Settings {
+      VStack(alignment: .leading, spacing: 12) {
+        Text(tr("Default for new chats", "新对话默认模型")).font(.headline)
+        ModelPicker(selection: $controller.defaultModel)
+        Text(tr("Quality favors precision and translation. Fast favors short replies. Automatic considers the task and available local models.",
+                "高质量适合精确任务与翻译。快速适合简短回答。自动模式根据任务和可用的本地模型选择。"))
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }.padding(24).frame(width: 360)
+    }
   }
 }
 

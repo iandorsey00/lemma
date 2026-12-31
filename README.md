@@ -6,7 +6,7 @@ A friendly assistant with read-only access to local documents on macOS. Ask a qu
 
 Run `zsh scripts/build-mac.zsh` from a local checkout with Xcode, Python 3.10+ and local Ollama installed. Run `zsh scripts/test-mac.zsh --live` to exercise the bundled controller with temporary memory files and a sample document. Launch `.build/Lemma.app` or install it in your user Applications folder. On synced drives use a local LOCAL_INTELLIGENCE_BUILD_DIR outside the sync folder for signing. The binary targets macOS 14+ on the build machine's architecture. It is ad hoc signed for local use. No Apple developer account or server is required.
 
-The SwiftUI application bundles the Python controller source and personality. It starts the exact local Python interpreter recorded when built, in isolated mode, over private pipes. Rebuild after changing the Python installation or bundled source. Ollama must be running locally. Qwen 3.5 27B is the default conversation model in the app and CLI. Select the 9B profile from the toolbar or use `chat --model qwen3.5:9b` for a faster response. Noninteractive CLI ask and query keep their previous 9B default.
+The SwiftUI application bundles the Python controller source and personality. It starts the exact local Python interpreter recorded when built, in isolated mode, over private pipes. Rebuild after changing the Python installation or bundled source. Ollama must be running locally. Quality defaults to Qwen 3.5 27B in the app. Use the toolbar to choose Fast (initially 9B) or Automatic. In the CLI the default remains 27B with `chat --model qwen3.5:9b` for the smaller model. Noninteractive CLI ask and query keep their previous 9B default.
 
 - Return sends. Shift-Return adds a line. Escape stops generation and resets the model's recent context. Command-N starts a fresh chat.
 - Command-O selects a trusted folder and enters Documents mode. Use the composer control to switch back to Chat. Click Sources below an answer to inspect the supplied excerpts. Subfolders are off by default. Use a dedicated folder or the CLI for name exclusions.
@@ -43,6 +43,14 @@ python3 -B local_intelligence.py . search "permissions"
 python3 -B local_intelligence.py . query "How does semantic search work?"
 python3 -B local_intelligence.py . chat --semantic
 ```
+
+## Model and language controls · Phase 7E draft
+
+Choose Quality, Fast or Automatic under **Lemma → Settings** for new chats. In paired Safari expand **Model** above the composer and use **Use for new chats**. The Mac and each browser have their own default. In a saved chat the selector changes that conversation on both upgraded clients. Quality stays the initial default. Work remains Mac-only.
+
+An explicit output language applies to the current request. For checked translation, put the instruction first and the source after a colon or line break. For example, `请翻译成英文：请检查设备 DEMO-X742，工单编号 TEST-0194。` For a saved follow-up try “Translate the previous answer into Mandarin.” Direct translations and recognized strict output requests wait for validation before display. If Fast fails a check, you can choose Quality and retry.
+
+See [model configuration and local evaluation](MODELS.md) for routing, privacy, limitations and a copyable verification checklist.
 
 ## Saved chats · Phase 7C draft
 
@@ -187,7 +195,7 @@ The optional per-user LaunchAgent runs a private copy of the remote chat worker 
 
 The initial install checks the current Tailscale user, origin and Mac node ID. The service rechecks them on startup and periodically. Use the same untagged personal Tailscale login on your phone. Do not enable Funnel. Only trust your own Mac and browser. The proxy identity header alone is insufficient. A local process can imitate proxy headers. Pair only on the HTTPS origin shown by the Mac. Do not share the pairing output.
 
-Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Saved sources require separate Mac authorization. Software updates require separate per-browser authorization from 0.7.3 onward.
+Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. The browser retains its pairing key and, if selected, a model-mode default. No transcript is stored there by the app. Saved sources require separate Mac authorization. Software updates require separate per-browser authorization from 0.7.3 onward.
 
 From the Mac use the installed control script with one of these commands:
 

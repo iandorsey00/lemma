@@ -25,6 +25,14 @@ def emit(**event):
                     "Questions must be 1–1,000 UTF-8 bytes.": "问题长度需为 1 到 1000 个 UTF-8 字节。",
                     "Memories changed. Reopen Memory to review them.": "记忆已更改，请重新打开记忆并检查内容。",
                     "The local request failed.": "本地请求失败。",
+                    "Local model unavailable. Check Ollama or select another mode.": "本地模型不可用。请检查 Ollama 或选择其他模式。",
+                    "Output format check failed. Select Quality and retry.": "输出格式检查失败。请选择高质量后重试。",
+                    "Translation may omit text. Select Quality and retry.": "译文可能有遗漏。请选择高质量后重试。",
+                    "Negation may have changed. Select Quality and retry.": "否定含义可能有误。请选择高质量后重试。",
+                    "Protected text or layout changed. Select Quality and retry.": "受保护的文字或格式有变化。请选择高质量后重试。",
+                    "Translation could not be verified. Try a shorter source or Quality.": "译文未通过检查。请缩短原文或选择高质量。",
+                    "Local model busy. Try again shortly.": "本地模型正忙，请稍后重试。",
+                    "Context too large. Shorten the source or start a new chat.": "上下文过长。请缩短原文或新建对话。",
                     "Choose an installed local model.": "请选择已安装的本地模型。"
                 }.get(event["error"],event["error"])
         except (ValueError, OSError):
@@ -92,9 +100,8 @@ class Session:
         q = message["text"].strip()
         if not q or len(q.encode()) > 1000:
             raise ValueError("Questions must be 1–1,000 UTF-8 bytes.")
-        model = message.get("model", local_intelligence.CHAT_MODEL)
-        if model not in (local_intelligence.CHAT_MODEL, local_intelligence.MODEL):
-            raise ValueError("Choose an installed local model.")
+        mode = message.get("model", "quality")
+        mode = {local_intelligence.CHAT_MODEL: "quality", local_intelligence.MODEL: "fast"}.get(mode, mode)
         # Older desktop clients keep their existing defaults. The current UI opts in explicitly.
         context = message.get("personalContext", True)
         if context != getattr(self, "context", None):
@@ -122,10 +129,12 @@ class Session:
                 )
                 self.histories[True] = []
         history = self.histories[docs]
+        plan = local_intelligence.ModelPlan(mode, q, history, docs)
         identity = assistant(scope)
         stream = local_intelligence.Stream(lambda piece: emit(delta=piece, assistant=identity.name))
         selected = ACTIVE_IDENTITY.set(identity)
-        active = local_intelligence.ACTIVE_MODEL.set(model)
+        active = local_intelligence.ACTIVE_MODEL.set(plan.name)
+        routing = local_intelligence.ACTIVE_PLAN.set(plan)
         channel = local_intelligence.ACTIVE_STREAM.set(stream)
         evidence = []
         warning = io.StringIO()
@@ -162,10 +171,12 @@ You cannot click controls or perform actions yourself."""
             ACTIVE_IDENTITY.reset(selected)
             local_intelligence.ACTIVE_STREAM.reset(channel)
             local_intelligence.ACTIVE_MODEL.reset(active)
-        self.histories[docs] = (history + [(q[:250], reply[:400])])[-2:]
+            local_intelligence.ACTIVE_PLAN.reset(routing)
+        self.histories[docs] = (history + [(q[:250], reply)])[-2:]
         emit(
             assistant=identity.name,
             answer=local_intelligence.display(reply),
+            choice=plan.choice,
             sources=evidence,
             notice=" ".join(
                 part

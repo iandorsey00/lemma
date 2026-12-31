@@ -1,7 +1,7 @@
 {
-  "version": "v0.9.0-rc.1",
+  "version": "v0.9.1-rc.1",
   "components": ["web", "worker"],
   "schema": 1,
-  "en": "Opt-in Personal conversation history and streaming. Requires 0.9 Mac controls or local authorization. Older workers ignore the separate history database.",
-  "zh": "可选的个人对话记录与流式回复。需使用 0.9 版 Mac 控件或本地授权。旧服务不会读取独立的历史数据库。"
+  "en": "Choose Quality, Fast or Automatic. Checked bilingual translations and shared chat model preferences. The native picker requires a separate desktop update.",
+  "zh": "可选择高质量、快速或自动模式。支持双语翻译检查和跨设备对话模型偏好。桌面选择器需单独更新。"
 }

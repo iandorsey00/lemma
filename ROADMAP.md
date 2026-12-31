@@ -21,6 +21,10 @@ Prioritize the 0.7.3 maintenance bootstrap before 0.8.0 candidate rollout and Ph
 
 [Saved chats](CONVERSATIONS.md) adds opt-in local SQLite history, native and paired continuation, bilingual search, streaming and separate history grants. Keep the 0.7.3 and 0.8.0 rollout ahead of this branch. Before approval, verify physical Mac and Safari continuity, real model budgets, revocation, recovery and signer policy. Future work includes scoped retention policies and indexed search if measured workloads warrant it. Memory extraction remains separate.
 
+## Phase 7E · Model selection and language reliability (0.9.1-rc.1 draft)
+
+Stacked on conversation continuity. Keep Quality as default pending [independent local evaluation](MODELS.md). Verify Fast and Automatic, protected translation, mixed-version history, cancellation, latency and memory pressure with both accounts before promotion. Phase 7E.1 adds bounded inference, stricter output checks and matched prompt benchmarks. Require measured warm latency, swap and bilingual results before accepting the tuning. Keep signer review independent. Advanced memory intelligence follows this work.
+
 ## Phase 7D · Unattended reliability (critical before travel)
 
 Test service and app recovery, network outages, low disk space, Ollama and model readiness, simultaneous accounts, Fast User Switching, sleep, power loss and restart. Provide a health dashboard, redacted logs, independent device revocation and tested backup and recovery. Document login, LaunchAgent and FileVault limits. Preserve OS security.
