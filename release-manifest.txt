@@ -1,0 +1,7 @@
+{
+  "version": "v0.7.3",
+  "components": ["web", "worker"],
+  "schema": 1,
+  "en": "Adds verified release channels, an independent update permission, progress and recovery for web updates. One-time Mac setup is required to enable remote administration.",
+  "zh": "新增签名版本渠道、独立更新权限、网页更新进度和故障恢复。需先在 Mac 上完成一次设置，才能启用远程管理。"
+}

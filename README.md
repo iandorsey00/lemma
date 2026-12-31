@@ -179,7 +179,7 @@ The optional per-user LaunchAgent runs a private copy of the remote chat worker 
 
 The initial install checks the current Tailscale user, origin and Mac node ID. The service rechecks them on startup and periodically. Use the same untagged personal Tailscale login on your phone. Do not enable Funnel. Only trust your own Mac and browser. The proxy identity header alone is insufficient. A local process can imitate proxy headers. Pair only on the HTTPS origin shown by the Mac. Do not share the pairing output.
 
-Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Chat cannot use files or memories. A paired browser can also request a signed update.
+Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Chat cannot use files or memories. Software updates require separate per-browser authorization from 0.7.3 onward.
 
 From the Mac use the installed control script with one of these commands:
 
@@ -206,7 +206,11 @@ The personal record controls the Mac interface and the trusted phone interface. 
 
 Delete chat clears the current transcript and draft on that device. Lemma does not archive chats. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access remains disabled.
 
-For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Check web updates in the Mac Updates sheet or Check for updates in the paired web chat. Confirm a specific version. The worker checks the signed Git tag and package version, runs tests, retains the previous code under Remote/previous-*/app and replaces only Remote/app. Reload the phone after the login service restarts. A failure after restart may require manual recovery. Keep the account logged in. No remote shell or signing key is needed. A listing alone does not authenticate a release.
+### Software updates
+
+Phase 7D.1 takes priority over conversation continuity. The 0.7.3 maintenance target introduces a direct upgrade from the 0.7.1 stable updater. See [release management](RELEASES.md) for signing, one-time authorization, iPhone installation, channel limits and rollback. An approved release changes only web UI and worker code. Each account starts on Stable.
+
+For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Software updates on the authorized phone. A managed account uses its independent recovery agent. Keep the previous tree under Remote/previous-*/app. Signed web releases preserve the installed public key. Existing accounts without the agent can use the local stable updater.
 
 ## Remote development
 
