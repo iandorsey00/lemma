@@ -9,3 +9,4 @@ remote_chat
 remote_service
 trusted
 web_release
+history

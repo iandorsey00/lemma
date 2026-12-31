@@ -19,6 +19,7 @@ from web_release import Offer
 from remote_chat import Rejected, Handler, unique
 
 ROOT = Path(__file__).resolve().parent
+HISTORY_RIGHTS = ("read", "write", "organize", "delete", "export")
 MAX_AGE = 180 * 86400
 
 
@@ -107,12 +108,27 @@ class Registry:
                 raise Rejected()
             return modes, device.get("revision")
 
+    def history_grant(self, generation):
+        with self.locked() as state:
+            return grant(state, generation)
+
     def check(self, key):
         with self.locked() as state:
             device = state.get("browser")
             if not device or time.time() >= device["until"] or key != device["key"]:
                 raise Rejected(401)
             return device["generation"]
+
+
+def grant(state, generation):
+    device = state.get("browser", {})
+    if device.get("generation") != generation or time.time() >= device.get("until", 0):
+        raise Rejected(401)
+    rights = device.get("history", [])
+    sources = device.get("access", [])
+    if not set(rights) <= set(HISTORY_RIGHTS) or not set(sources) <= set(CAPABILITIES):
+        raise Rejected()
+    return rights, sources, device.get("revision")
 
 
 def verify(key, signature, message):
@@ -132,6 +148,7 @@ class Trusted:
         self.endpoint, self.registry = endpoint, registry
         self.logo = None
         self.offer = Offer()
+        self.live = None
         self.nonces = {}
         self.lock = threading.Lock()
         self.busy = threading.Lock()
@@ -162,11 +179,44 @@ class Trusted:
             self.nonces[nonce] = now + 60
             return {"nonce":nonce}
 
+    def continuity(self, generation, path, data):
+        # Lazy loading preserves startup under the historical packager.
+        from history import Store, Temporary
+        rights, sources, revision = expected = self.registry.history_grant(generation)
+
+        @contextmanager
+        def guard():
+            with self.registry.locked() as state:
+                try:
+                    if self.ended.is_set() or grant(state, generation) != expected:
+                        raise PermissionError
+                except Rejected:
+                    raise PermissionError from None
+                yield
+
+        try:
+            if path == "/live":
+                with self.lock:
+                    if self.live is None:
+                        self.live = Temporary(self.registry.root)
+                    reply = self.live.request(generation, revision, sources, guard, data)
+            else:
+                store = Store(self.registry.root, "personal", rights, sources, guard)
+                reply = store.request(data, background=True)
+            with guard():
+                return reply
+        except PermissionError:
+            raise Rejected()
+        except BlockingIOError:
+            raise Rejected(429)
+        except RuntimeError:
+            raise Rejected(409)
+
     def signed(self, path, raw, key, signature, nonce):
         with self.lock:
             if self.nonces.pop(nonce, 0) <= time.monotonic() or self.ended.is_set():
                 raise Rejected(401)
-        if path not in ("/pair","/resume","/context","/chat","/end","/software","/cancel","/channel","/updates","/restore","/install"):
+        if path not in ("/history","/live","/pair","/resume","/context","/chat","/end","/software","/cancel","/channel","/updates","/restore","/install"):
             raise Rejected(404)
         if path != "/pair":
             generation = self.registry.check(key)
@@ -182,11 +232,16 @@ class Trusted:
             return {"ended":True}
         if self.registry.check(key) != generation:
             raise Rejected(401)
+        if path in ("/live", "/history"):
+            return self.continuity(generation, path, data)
         if path == "/resume":
             result = self.welcome()
             modes, _ = self.registry.access(generation)
             if modes:
                 result["access"] = modes
+            rights = self.registry.history_grant(generation)[0]
+            if rights:
+                result["history"] = rights
             return result
         if not self.busy.acquire(False):
             raise Rejected(429)

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from chat_contract import LIBRARIES
 from documents import chunks
 from library_search import FLAGS, MAX_CHUNKS, MAX_FILE, MAX_TOTAL, collect, key
-from trusted import Registry
+from trusted import Registry, HISTORY_RIGHTS
 from web_release import DATA, installed, updater
 
 
@@ -120,7 +120,17 @@ def add(folder, names, files):
 
 def manage(db, request):
     action = request["action"]
-    if action == "access":
+    if action == "history":
+        rights = request["history"]
+        if not set(rights) <= set(HISTORY_RIGHTS) or (rights and "read" not in rights):
+            raise ValueError("Invalid grants")
+        with db.locked(True) as state:
+            device = state.get("browser", {})
+            if (device.get("generation") != request["generation"] or
+                    device.get("until", 0) <= time.time() or device.get("revision", "") != request["revision"]):
+                raise ValueError("Refresh pairing")
+            device.update(history=sorted(set(rights)), revision=secrets.token_hex(16))
+    elif action == "access":
         db.set_access(request["generation"], request["access"],
                       expected_revision=request["revision"])
     elif action in ("add", "remove"):
@@ -157,7 +167,7 @@ def manage(db, request):
                 # A damaged library must never prevent permission revocation.
                 continue
         return dict(paired=True, generation=device["generation"], revision=device.get("revision", ""),
-                    access=device.get("access", []),
+                    access=device.get("access", []), history=device.get("history", []),
                     libraries=libraries)
 
 
