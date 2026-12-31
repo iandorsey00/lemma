@@ -16,6 +16,7 @@ def exercise(browser, language):
     confirmation = dict(confirm=version, token="fixture", target="web", action="install", commit="a"*40)
     info = dict(channel="stable", channels=["stable", "rc"], current="v0.7.3", phase="idle", busy=False)
     installs = []
+    disconnected = []
 
     def handle(route):
         path = route.request.url.split("/")[-1]
@@ -37,6 +38,9 @@ def exercise(browser, language):
             info.update(phase="restarting", busy=True)
             return route.fulfill(json={"accepted": True})
         if path == "software" and info["busy"]:
+            if not disconnected:
+                disconnected.append(True)
+                return route.abort()
             route.fulfill(json=info)
             info.update(phase="completed", busy=False, current=version)
             return
@@ -60,7 +64,7 @@ def exercise(browser, language):
     page.wait_for_selector("#review")
     page.click("#actions button:first-child")
     page.wait_for_function("document.querySelector('#versions').innerText.includes('v0.8.0-rc.1')", timeout=15000)
-    assert installs == [confirmation], installs
+    assert disconnected and installs == [confirmation], installs
     assert not errors, errors
     page.close()
 

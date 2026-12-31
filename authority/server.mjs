@@ -2,10 +2,10 @@
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { createPublicKey } from 'node:crypto';
+import { createPublicKey, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
-import { Authority } from './signing.mjs';
+import { Authority, verifyApproval } from './signing.mjs';
 import { hash, requireThat } from './proposal.mjs';
 
 process.umask(0o077);
@@ -21,7 +21,9 @@ if (mode === 'suspend') {
   process.exit(0);
 }
 const setup = mode === 'enroll';
-requireThat((setup && !existsSync(credential)) || mode === 'serve','Use enroll, serve or suspend');
+const practice = mode === 'practice';
+let probe;
+requireThat((setup && !existsSync(credential)) || practice || mode === 'serve','Use enroll, practice, serve or suspend');
 const config = JSON.parse(readFileSync(join(root,'authority.json')));
 const origin = new URL(config.origin);
 requireThat(origin.protocol === 'https:' && origin.origin === config.origin && config.login &&
@@ -75,7 +77,26 @@ createServer(async (req,res)=>{
       data += chunk;
     }
     const body = JSON.parse(data);
-    if (req.url === '/mode') return respond({setup,suspended:existsSync(suspension)});
+    if (req.url === '/mode') {
+      const pending = service?.pending;
+      return respond({setup,practice,suspended:existsSync(suspension),
+        pending:pending && pending.expires*1000>Date.now() ? pending.proposal.tag : null});
+    }
+    // A proof of possession has a distinct challenge and cannot authorize a tag.
+    if (!setup && req.url === '/probe') {
+      service.guard(Infinity);
+      probe = {challenge:randomBytes(32).toString('base64url'),expires:Date.now()+90000};
+      return respond({credential:service.config.credential,challenge:probe.challenge});
+    }
+    if (!setup && req.url === '/proof') {
+      const current=probe;
+      probe=null;
+      service.guard(Infinity);
+      requireThat(current && current.expires>Date.now(),'Expired');
+      verifyApproval(service.config,current.challenge,body);
+      return respond({verified:true});
+    }
+    requireThat(!practice || ['/review','/reject','/cancel','/history'].includes(req.url),'Practice only');
     if (setup && req.url === '/enroll') return respond(await enroll(body));
     requireThat(!setup && ['/review','/approve','/reject','/cancel','/history'].includes(req.url),'Denied');
     respond(await service.request(req.url.slice(1),body));

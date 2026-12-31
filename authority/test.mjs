@@ -187,3 +187,77 @@ test('GitHub App adapter scopes the token and sends only one immutable ref',asyn
   await transport.push(root,'v0.7.3',id,()=>{});
   assert.equal(pushed,true);
 });
+
+test('unavailable review, interrupted signing and wrong credentials never publish',async t=>{
+  const {service,review,transport,config,root,restart}=fixture(t);
+  const original=transport.prepare;
+  transport.prepare=()=>{throw Error('offline')};
+  await assert.rejects(review());
+  transport.prepare=original;
+  const old=config.signingKey;
+  config.signingKey=join(root,'absent');
+  await assert.rejects(service.request('approve',await review()));
+  assert.equal(transport.existing(root,manifest.version),'');
+  config.signingKey=old;
+  const pin=config.pin;
+  config.pin='ssh-ed25519 invalid';
+  await assert.rejects(service.request('approve',await review()));
+  assert.equal(transport.existing(root,manifest.version),'');
+  config.pin=pin;
+  const push=transport.push;
+  transport.push=()=>{throw Error('interrupted')};
+  await assert.rejects(service.request('approve',await review()));
+  const signed=service.state.tags[manifest.version];
+  assert.ok(signed.id && !signed.published);
+  transport.push=push;
+  const next=restart();
+  const result=await next.request('approve',await review(next));
+  assert.equal(result.id,signed.id);
+});
+
+test('practice console rejects publishing, replay and foreign requests without any listener',t=>{
+  const {root}=fixture(t);
+  execFileSync(process.execPath,['--input-type=module','-e',`
+    import http from 'node:http';
+    import {syncBuiltinESMExports} from 'node:module';
+    import {mkdirSync,writeFileSync} from 'node:fs';
+    import {generateKeyPairSync,createHash,sign} from 'node:crypto';
+    import assert from 'node:assert/strict';
+    let handler;
+    http.createServer=fn=>({listen(port,host){
+      assert.equal(host,'127.0.0.1');
+      handler=fn;
+    }});
+    syncBuiltinESMExports();
+    const dir=process.env.HOME+'/.lemma-authority/';
+    mkdirSync(dir,{mode:0o700});
+    const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+    const origin='https://signer.invalid';
+    writeFileSync(dir+'authority.json',JSON.stringify({origin,login:'fixture',appId:'fixture',installationId:1}));
+    writeFileSync(dir+'credential.json',JSON.stringify({credential:'demo',
+      publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64url')}));
+    process.argv[2]='practice';
+    await import('./authority/server.mjs');
+    async function post(url,body={},headers={},expected=200){
+      let value,status;
+      await handler({method:'POST',url,headers:{host:'signer.invalid','tailscale-user-login':'fixture',
+        origin,'content-type':'application/json',...headers},
+        async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify(body))}},
+        {setHeader(){},writeHead(code){status=code},end(data){value=JSON.parse(data)}});
+      assert.equal(status,expected);
+      return value;
+    }
+    assert.equal((await post('/mode')).practice,true);
+    await post('/probe',{},{origin:'https://worker.invalid'},403);
+    await post('/probe',{}, {'tailscale-user-login':'other'},403);
+    const {challenge}=await post('/probe');
+    const hash=v=>createHash('sha256').update(v).digest();
+    const client=Buffer.from(JSON.stringify({origin,type:'webauthn.get',challenge}));
+    const auth=Buffer.concat([hash('signer.invalid'),Buffer.from([5,0,0,0,0])]);
+    const input={id:'demo',client:client.toString('base64url'),auth:auth.toString('base64url'),
+      signature:sign('sha256',Buffer.concat([auth,hash(client)]),privateKey).toString('base64url')};
+    assert.equal((await post('/proof',input)).verified,true);
+    await post('/proof',input,{},403);
+    await post('/approve',input,{},403);
+  `],{env:{HOME:root,PATH:process.env.PATH}});
+});
