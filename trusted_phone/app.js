@@ -38,7 +38,10 @@ async function signed(path,data){
     'X-Lemma-Nonce':nonce,'X-Lemma-Signature':b64(sig)});
 }
 function reset(){
+  if(el('software').open)el('software').close();
   ++view;
+  el('source').hidden=true;
+  el('mode').replaceChildren();
   el('tools').hidden=true;
   el('logo').hidden=true;
   el('logo').removeAttribute('src');
@@ -60,6 +63,10 @@ function invite(message){
 function display(reply){
   el('name').textContent=reply.name;
   el('tools').hidden=false;
+  if(sessionStorage.getItem('lemma-result')){
+    sessionStorage.removeItem('lemma-result');
+    el('update').click();
+  }
   if(reply.logo){
     el('logo').src='data:image/png;base64,'+reply.logo;
     el('logo').hidden=false;
@@ -71,7 +78,23 @@ function display(reply){
   }
   el('pairing').hidden=true;
   el('chat').hidden=el('log').hidden=el('end').hidden=false;
-  el('note').textContent=tr('Independent questions · No saved memory or files','每个问题独立回答 · 不读取已保存的记忆或文件');
+  const labels={
+    profile:tr('Profile','个人资料'),
+    memories:tr('Saved memories','已确认的记忆'),
+    inferred:tr('Inferences · unconfirmed','推测 · 未确认'),
+    notes:tr('Reference notes','参考笔记'),
+    documents:tr('Documents','文档')
+  };
+  const mode=el('mode');
+  mode.add(new Option(tr('Temporary · No sources','临时 · 不读取资料'),''));
+  for(const [value,label] of Object.entries(labels)){
+    if(reply.access?.includes(value))mode.add(new Option(label,value));
+  }
+  mode.value='';
+  el('source').hidden=false;
+  el('note').textContent=mode.length>1
+    ?tr('Personal · Read only · Resets after each question','个人 · 只读 · 每次提问后重置')
+    :tr('Personal · Saved context off · Approve on Mac','个人 · 已关闭资料访问 · 请在 Mac 上授权');
   statusMessage('');
 }
 async function resume(){
@@ -119,14 +142,24 @@ el('chat').onsubmit=async event=>{
     statusMessage(tr('Use plain text up to 1,000 UTF-8 bytes. Commands are disabled.','请使用纯文本，最多 1000 个 UTF-8 字节。此处不支持命令。'));return;
   }
   const id=view;
-  append(text,'user');q.value='';btn.disabled=true;
+  const mode=el('mode'), source=mode.value;
+  append(mode.selectedOptions[0].text+'\n'+text,'user');
+  mode.value='';
+  q.value='';btn.disabled=true;
   statusMessage(tr('Thinking on your Mac…','正在 Mac 上思考…'));
   try{
-    const reply=await signed('/chat',{action:'chat',text});
-    if(view===id){append(reply.answer,'answer');statusMessage('')}
+    const reply=source ? await signed('/context',{mode:source,text})
+                       : await signed('/chat',{action:'chat',text});
+    if(view===id){append([reply.answer,...(reply.sources||[])].join('\n'),'answer');statusMessage('')}
   }catch(e){
     if(id!==view)return;
     if(e.message==='401')invite(tr('Access ended. Reload or pair again.','连接已结束。请刷新页面或重新配对。'));
+    else if(e.message==='403'){
+      mode.length=1;
+      el('note').textContent=tr('Reload to refresh permissions','重新加载以刷新权限');
+      statusMessage(tr('Access denied. Check permissions on your Mac.','访问被拒绝，请检查 Mac 上的权限。'));
+      if(!q.value)q.value=text;
+    }
     else{statusMessage(tr('No answer. Check your connection and Ollama.','没有收到回复。请检查网络连接和 Ollama。'));if(!q.value)q.value=text}
   }finally{btn.disabled=false}
 };
@@ -148,29 +181,149 @@ el('clear').onclick=()=>{
                  '删除本页的对话和草稿？配对将保留。')))return;
   ++view;
   el('log').replaceChildren();
+  el('mode').value='';
   el('question').value='';
   statusMessage('');
 };
-el('update').onclick=async()=>{
-  const id=view, button=el('update');
-  button.disabled=true;
-  try{
-    statusMessage(tr('Checking GitHub…','正在检查 GitHub…'));
-    const info=await signed('/updates',{});
-    if(id!==view)return;
-    if(!info.token){
-      statusMessage(tr('Web chat is up to date · ','网页聊天已是最新版本 · ')+info.current);
-      return;
-    }
-    const change=info.current+' → '+info.latest;
-    if(!confirm(change+'\n'+tr('Verify and install this web update on your Mac? Chat will restart. Save anything you need before reloading.',
-      '要在 Mac 上验证并安装此网页更新吗？聊天服务将重启。刷新前请保存重要内容。'))){
-      statusMessage(tr('Update cancelled.','已取消更新。'));return;
-    }
-    statusMessage(tr('Verifying and testing the update…','正在验证和测试更新…'));
-    const result=await signed('/install',{confirm:info.latest,token:info.token});
-    if(id===view)statusMessage(result.installed+tr(' installed. Reload in 30 seconds.',' 已安装。请在 30 秒后刷新。'));
-  }catch{
-    if(id===view)statusMessage(tr('Update unconfirmed. Reconnect and check again.','未能确认更新。请重新连接后再次检查。'));
-  }finally{button.disabled=false}
+// Software controls never share chat state or store installation offers on disk.
+const panel=el('software');
+const channelNames={stable:tr('Stable','稳定版'),rc:tr('Release candidate','候选版'),dev:tr('Development','开发版')};
+const stages={
+  idle:tr('Ready to check','可以检查更新'), checking:tr('Checking signed releases…','正在检查签名版本…'),
+  available:tr('Update available','有可用更新'), awaiting:tr('Review before installing','请在安装前核对'),
+  current:tr('Up to date','已是最新版本'), fetching:tr('Downloading…','正在下载…'), downloading:tr('Downloading…','正在下载…'),
+  verifying:tr('Verifying signature…','正在验证签名…'), building:tr('Building on your Mac…','正在 Mac 上构建…'),
+  testing:tr('Running tests…','正在运行测试…'), backing_up:tr('Preparing backup…','正在准备备份…'),
+  installing:tr('Installing…','正在安装…'), restarting:tr('Restarting service…','正在重启服务…'),
+  checking_health:tr('Checking service health…','正在检查服务状态…'), completed:tr('Update complete','更新完成'),
+  failed:tr('Update failed','更新失败'), rolling_back:tr('Rolling back…','正在回滚…'),
+  restored:tr('Previous version restored','已恢复上一版本')
 };
+let updateView=0, poll;
+el('softwareTitle').textContent=tr('Software updates','软件更新');
+el('channelLabel').textContent=tr('Release channel','发布渠道');
+el('closeUpdate').ariaLabel=tr('Close','关闭');
+el('closeUpdate').onclick=()=>panel.close();
+panel.onclose=()=>{
+  ++updateView;
+  clearTimeout(poll);
+  sessionStorage.removeItem('lemma-updating');
+  clearReview();
+};
+function clearReview(){
+  el('actions').replaceChildren();
+  el('versions').replaceChildren();
+  el('review').hidden=true;
+  el('changes').textContent=el('compat').textContent=el('releaseName').textContent='';
+  el('channel').hidden=el('channelLabel').hidden=true;
+}
+function action(label,handler,secondary=false){
+  const button=document.createElement('button');
+  button.textContent=label;
+  button.onclick=handler;
+  if(secondary)button.className='secondary';
+  el('actions').append(button);
+}
+function row(label,value){
+  const term=document.createElement('dt'),detail=document.createElement('dd');
+  term.textContent=label;
+  detail.textContent=value||'—';
+  el('versions').append(term,detail);
+}
+function showSoftware(info){
+  clearReview();
+  const date=t=>t?new Date(t*1000).toLocaleString():'';
+  el('progress').textContent=stages[info.phase]+(info.error?' · '+stages[info.error]:'');
+  row(tr('Mac app','Mac 应用'),info.desktop);
+  row(tr('Web worker','网页服务'),info.current);
+  row(tr('Running','运行版本'),info.running);
+  row(tr('Last successful update','上次成功更新'),date(info.last));
+  row(tr('Health check','健康检查'),date(info.health));
+  row(tr('Rollback version','回滚版本'),info.previous);
+  const check=value=>value?tr('Ready','正常'):tr('Check on Mac','请在 Mac 上检查');
+  row(tr('Worker health','服务健康状态'),check(info.ready));
+  if(info.failedAt)row(tr('Last failure','上次失败'),date(info.failedAt));
+  if(info.backupAt)row(tr('Last swap backup','上次替换备份'),date(info.backupAt));
+  if(info.pairingExpires)row(tr('Pair again before','请在此日期前重新配对'),date(info.pairingExpires));
+  if(info.agent!==undefined)row(tr('Recovery agent','恢复代理'),check(info.agent));
+  if(info.model!==undefined)row(tr('Chat model installed','聊天模型已安装'),check(info.model));
+  if(info.lowSpace)row(tr('Storage','存储空间'),tr('Free at least 2 GiB','请腾出至少 2 GiB'));
+  if(info.blocked){
+    el('progress').textContent=tr('Recovery unconfirmed. Check on Mac before retrying.','恢复未确认。请先在 Mac 上检查。');
+    el('channel').hidden=el('channelLabel').hidden=true;
+    return;
+  }
+  const channel=el('channel');
+  channel.hidden=el('channelLabel').hidden=false;
+  channel.replaceChildren(...info.channels.map(v=>new Option(channelNames[v],v)));
+  channel.value=info.channel;
+  channel.disabled=info.busy;
+  channel.onchange=()=>{
+    if(confirm(tr('Change this account’s channel to ','将此账户的发布渠道改为 ')+channelNames[channel.value]+'?')){
+      software('/channel',{channel:channel.value});
+    }else channel.value=info.channel;
+  };
+  if(info.busy){
+    row(tr('Target','目标版本'),info.target);
+    poll=setTimeout(()=>software(),2500);
+    return;
+  }
+  const release=info.release;
+  if(release){
+    const restore=info.confirmation.action==='restore';
+    el('review').hidden=false;
+    el('releaseName').textContent=release.version+' · '+release.commit.slice(0,10);
+    el('changes').textContent=restore?tr('Local backup integrity checked.','本地备份完整性已验证。'):
+      release.date+' · '+tr('Signature verified','签名已验证')+'\n'+tr(release.en,release.zh);
+    el('compat').textContent=tr('Mobile web and worker only · macOS 14+ · No desktop or data changes. Reload clears this tab’s chat and draft.',
+      '仅更新移动网页与后台服务 · macOS 14 及以上 · 桌面应用和数据不变。刷新会清除此页聊天与草稿。');
+    const label=restore?tr('Restore','恢复'):tr('Install','安装');
+    action(label+' '+release.version,()=>{
+      if(confirm(label+' '+release.version+' ('+release.commit.slice(0,10)+')?')){
+        software('/install',info.confirmation);
+      }
+    });
+    action(tr('Cancel','取消'),()=>software('/cancel'),true);
+    panel.scrollTop=panel.scrollHeight;
+  }else{
+    action(tr('Check for updates','检查更新'),()=>software('/updates'));
+    if(info.previous)action(tr('Review rollback','查看回滚选项'),()=>software('/restore'),true);
+  }
+}
+async function software(path='/software',body={}){
+  clearTimeout(poll);
+  const id=++updateView;
+  if(path!=='/software'||!el('versions').children.length){
+    clearReview();
+    el('progress').textContent=path==='/install'?stages.installing:stages.checking;
+  }
+  try{
+    const info=await signed(path,body);
+    if(id!==updateView||!panel.open)return;
+    if(info.accepted)return software();
+    if(info.busy)sessionStorage.setItem('lemma-updating','1');
+    else if(sessionStorage.getItem('lemma-updating')){
+      sessionStorage.removeItem('lemma-updating');
+      if(['completed','restored'].includes(info.phase)){
+        sessionStorage.setItem('lemma-result','1');
+        location.reload();
+        return;
+      }
+    }
+    showSoftware(info);
+  }catch(e){
+    if(id!==updateView||!panel.open)return;
+    clearReview();
+    if(e.message==='401')return invite(tr('Pair again on your Mac.','请在 Mac 上重新配对。'));
+    if(e.message==='403'){
+      el('progress').textContent=tr('Enable software updates for this browser on your Mac.','请在 Mac 上授权此浏览器更新软件。');
+    }else if((path==='/software'||path==='/install')&&e.message!=='400'){
+      el('progress').textContent=tr('Reconnecting to your Mac…','正在重新连接 Mac…');
+      poll=setTimeout(()=>software(),3500);
+    }else{
+      el('progress').textContent=tr('Request unconfirmed. Check status before retrying.','请求未确认，请先查看状态再重试。');
+      action(tr('Refresh status','刷新状态'),()=>software());
+    }
+  }
+}
+el('update').onclick=()=>{panel.showModal();software()};

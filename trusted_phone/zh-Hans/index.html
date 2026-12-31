@@ -17,15 +17,25 @@
 <form id="pair"><label for="code">一次性配对码</label>
 <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="10" pattern="[0-9]{10}" required>
 <button>连接</button></form>
-<p>仅限个人聊天。每个问题独立回答，无法访问已保存的记忆、文件或工作空间。</p>
+<p>仅限个人聊天。每个问题独立回答，个人资料需在 Mac 上授权，无法访问工作空间。</p>
 </section>
 <section id="log" hidden aria-label="对话" aria-live="polite"></section>
 </main>
 <footer><div id="status" role="status">正在验证浏览器…</div>
+<label id="source" hidden>本次提问 <select id="mode"></select></label>
 <form id="chat" hidden>
 <textarea id="question" rows="2" aria-label="问题" placeholder="想聊点什么？" maxlength="1000" required></textarea>
 <button>发送</button></form>
-<nav id="tools" hidden><button id="clear">删除对话</button><button id="update">检查更新</button></nav>
+<nav id="tools" hidden><button id="clear">删除对话</button><button id="update">软件更新</button></nav>
 <small id="note">Lemma · 私密连接</small>
 </footer>
+<dialog id="software" aria-labelledby="softwareTitle">
+  <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate">×</button></div>
+  <div id="progress" role="status"></div>
+  <dl id="versions"></dl>
+  <label id="channelLabel" for="channel"></label>
+  <select id="channel"></select>
+  <section id="review" hidden><h3 id="releaseName"></h3><p id="changes"></p><p id="compat"></p></section>
+  <div id="actions"></div>
+</dialog>
 </body></html>

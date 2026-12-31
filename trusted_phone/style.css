@@ -33,3 +33,19 @@ body.themed{--blue:#a62c61;--ink:#492038;--sub:#6a3953;--soft:#fff7fb;--bg:#fce3
 #tools button{background:transparent;color:var(--sub);font-size:14px;padding:9px 5px}
 #logo{width:38px;height:38px;object-fit:contain;border-radius:25%;flex-shrink:0}
 #name{margin-right:auto;min-width:0}
+#source{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:14px}
+#mode{font:inherit;font-size:16px;min-width:0;max-width:65%;padding:8px;border:1px solid var(--sub);border-radius:10px;color:var(--ink);background:var(--soft)}
+#software{width:min(94vw,460px);max-height:90dvh;overflow:auto;border:1px solid var(--soft);border-radius:22px;background:var(--bg);color:var(--ink);padding:20px;box-shadow:0 18px 80px #0003}
+#software::backdrop{background:#10131988;backdrop-filter:blur(6px)}
+#software .top,#versions{display:flex;align-items:center;justify-content:space-between}
+#software h2{font-size:22px;margin:0;letter-spacing:-.5px}
+#closeUpdate,#software .secondary{background:var(--soft);color:var(--ink)}
+#closeUpdate{font-size:24px;padding:4px;width:42px;height:42px;border-radius:50%}
+#progress{font-size:16px;font-weight:600;margin-top:16px}
+#versions{display:grid;grid-template-columns:auto 1fr;gap:10px;font-size:14px;padding:14px;background:var(--soft);border-radius:14px}
+#versions dt{color:var(--sub)}
+#versions dd{margin:0;text-align:right;overflow-wrap:anywhere}
+#channel{width:100%;margin-top:6px;padding:11px;font:inherit;border-radius:10px;color:inherit;background:var(--bg)}
+#actions{display:grid;gap:8px;margin-top:16px}
+#changes{color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+#review h3{margin:16px 0 6px}

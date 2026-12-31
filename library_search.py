@@ -35,7 +35,7 @@ def key(name):
     return unicodedata.normalize("NFC", name).casefold()
 
 
-def collect(fd, recursive=False, excludes=()):
+def collect(fd, recursive=False, excludes=(), *, private_text=False):
     excludes = {key(n) for n in excludes}
     passages, skipped, names = [], [], []
     device = os.fstat(fd).st_dev
@@ -81,6 +81,9 @@ def collect(fd, recursive=False, excludes=()):
                     or not stat.S_ISREG(info.st_mode)
                     or info.st_nlink != 1
                 ):
+                    continue
+                if private_text and (ext not in {".txt", ".md"} or
+                                     info.st_uid != os.geteuid() or info.st_mode & 0o077):
                     continue
                 if info.st_size > MAX_FILE:
                     skipped.append(path + " (over 8 MiB)")

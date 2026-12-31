@@ -14,6 +14,7 @@ import threading
 import time
 from contextlib import contextmanager
 
+from chat_contract import CAPABILITIES, ChatEndpoint, context_answer
 from web_release import Offer
 from remote_chat import Rejected, Handler, unique
 
@@ -81,6 +82,31 @@ class Registry:
             state.pop("browser", None)
             state.pop("invite", None)
 
+    def set_access(self, generation, modes, *, expected_revision=None):
+        """Local control only. Enrollment replaces the entire browser record."""
+        if not set(modes) <= set(CAPABILITIES):
+            raise ValueError("Unknown access mode")
+        with self.locked(True) as state:
+            device = state.get("browser")
+            if (not device or device["generation"] != generation
+                    or time.time() >= device["until"]):
+                raise ValueError("Pairing changed or expired")
+            if expected_revision is not None and device.get("revision", "") != expected_revision:
+                raise ValueError("Permissions changed")
+            device["access"] = sorted(set(modes))
+            device["revision"] = secrets.token_hex(16)
+
+    def access(self, generation):
+        with self.locked() as state:
+            device = state.get("browser")
+            if (not device or device["generation"] != generation
+                    or time.time() >= device["until"]):
+                raise Rejected(401)
+            modes = device.get("access", [])
+            if type(modes) is not list or not set(modes) <= set(CAPABILITIES):
+                raise Rejected()
+            return modes, device.get("revision")
+
     def check(self, key):
         with self.locked() as state:
             device = state.get("browser")
@@ -140,7 +166,7 @@ class Trusted:
         with self.lock:
             if self.nonces.pop(nonce, 0) <= time.monotonic() or self.ended.is_set():
                 raise Rejected(401)
-        if path not in ("/pair","/resume","/chat","/end","/updates","/install"):
+        if path not in ("/pair","/resume","/context","/chat","/end","/software","/cancel","/channel","/updates","/restore","/install"):
             raise Rejected(404)
         if path != "/pair":
             generation = self.registry.check(key)
@@ -157,17 +183,30 @@ class Trusted:
         if self.registry.check(key) != generation:
             raise Rejected(401)
         if path == "/resume":
-            return self.welcome()
+            result = self.welcome()
+            modes, _ = self.registry.access(generation)
+            if modes:
+                result["access"] = modes
+            return result
         if not self.busy.acquire(False):
             raise Rejected(429)
         try:
-            if path == "/install":
-                return self.offer.install(generation, data,
-                    lambda: not self.ended.is_set() and self.registry.check(key) == generation)
-            if path == "/updates":
-                if data != {}:
+            if path == "/context":
+                if type(data) is not dict or set(data) != {"mode", "text"}:
                     raise Rejected()
-                reply = self.offer.check(generation)
+                mode = data["mode"]
+                grant = self.registry.access(generation)
+                if mode not in grant[0]:
+                    raise Rejected()
+                question = ChatEndpoint.question({"action": "chat", "text": data["text"]})
+                reply = context_answer(self.registry.root, mode, question)
+                if self.registry.access(generation) != grant:
+                    raise Rejected()
+            elif path in ("/software", "/cancel", "/channel", "/updates", "/restore", "/install"):
+                try:
+                    reply = self.offer.request(self.registry, generation, path, data)
+                except PermissionError:
+                    raise Rejected()
             else:
                 reply = self.endpoint.handle(data)
             if self.ended.is_set() or self.registry.check(key) != generation:

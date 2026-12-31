@@ -1,0 +1,10 @@
+{
+  "version": "v0.8.0-rc.1",
+  "components": [
+    "web",
+    "worker"
+  ],
+  "schema": 1,
+  "en": "Adds optional read-only Personal sources in mobile chat. The Mac permission panel ships separately with the desktop app. Temporary chat stays the default.",
+  "zh": "手机聊天新增可选的个人只读资料。Mac 权限面板随桌面应用单独提供。默认仍为临时聊天。"
+}

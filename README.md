@@ -15,7 +15,7 @@ The SwiftUI application bundles the Python controller source and personality. It
 
 ## Per-account settings
 
-Each person needs their own macOS account. Personal and Work are contexts within an account. No user switch, remote login or network service is included. The generic default is Assistant with a friendly tone. To try another name in Personal, run this once from Terminal. An existing file is left untouched.
+Each person needs their own macOS account. Personal and Work are contexts within an account. The optional trusted browser service runs separately under the signed-in account. The generic default is Assistant with a friendly tone. To try another name in Personal, run this once from Terminal. An existing file is left untouched.
 
 ```zsh
 (
@@ -179,7 +179,7 @@ The optional per-user LaunchAgent runs a private copy of the remote chat worker 
 
 The initial install checks the current Tailscale user, origin and Mac node ID. The service rechecks them on startup and periodically. Use the same untagged personal Tailscale login on your phone. Do not enable Funnel. Only trust your own Mac and browser. The proxy identity header alone is insufficient. A local process can imitate proxy headers. Pair only on the HTTPS origin shown by the Mac. Do not share the pairing output.
 
-Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Chat cannot use files or memories. A paired browser can also request a signed update.
+Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Saved sources require separate Mac authorization. Software updates require separate per-browser authorization from 0.7.3 onward.
 
 From the Mac use the installed control script with one of these commands:
 
@@ -190,6 +190,39 @@ python3 -IB "$HOME/Library/Application Support/Lemma/Remote/app/remote_service.p
 Replace status with pair for another code, revoke to cancel all trust and pending codes, stop to revoke and remove the login agent, or start to reinstall the agent. The phone's Forget browser button revokes that key. On a lost phone also remove the device in Tailscale. A Mac update or Python path change may require reinstalling the worker. This preview runs separately from desktop updates.
 
 For a developer installation on macOS, copy the reviewed source tree without Git history into the owner-only Remote/app directory above. Compile scripts/VerifyBrowser.swift as verify-browser there with xcrun swiftc. Run remote_service.py install from that directory. The private parent Remote must have mode 700. Run the test suite with LEMMA_LOOPBACK_TEST=1 to include loopback HTTP checks. The Web Crypto test requires Node and a compiled verifier.
+
+### Read-only Personal sources
+
+The 0.8.0 development target includes a Mac control panel for the trusted browser service. After pairing, open **Personal → Remote access…** (**个人 → 远程访问…**) in the Mac sidebar. Each switch takes effect immediately for the current browser. Use **Turn off all sources** to withdraw every grant. A replacement pairing starts with all switches off.
+
+Reload Safari after changing permissions. Pick one source for the next question. The picker resets to Temporary after sending. Earlier replies remain visible until you clear the chat or leave the page. The foreground preview stays stateless.
+
+| Source | What the paired browser can ask about |
+| --- | --- |
+| `profile` | The Personal profile. Its full bounded text can reach the local model. |
+| `memories` | Up to three matching Personal entries marked user or confirmed, including legacy entries. |
+| `inferred` | Up to three matching tentative entries. Replies carry an unconfirmed label. |
+| `notes` | Private reference text placed in `Remote/Notes`. |
+| `documents` | Approved text placed in `Remote/Documents`. |
+
+Under **Read-only libraries**, choose Documents or Reference notes. Select **Add file…** or **Add folder…**, review the selection and approve the copy. Lemma creates private snapshots under the current account. Importing files leaves the permission switches as they were. With the corresponding switch enabled, approved files become available immediately.
+
+- A folder approval takes one snapshot of its directly contained, account-owned UTF-8 .txt and .md files. Hidden files, links and subfolders are excluded. Later changes and new files in the original folder require another approval.
+- Each library supports up to 250 files, 8 MiB per file, 32 MiB total and 5,000 passages. Duplicate names block the batch. To refresh a copy, remove it first and approve the new version.
+- **Remove** moves the selected library copy to a private `Remote/removed-*` archive. The original stays in place. Existing private files placed directly in the worker's Notes or Documents directories also appear in the library. Treat those directories as shared with any browser granted that source.
+- Ask by keyword or give a filename for a summary. Review cited filenames and locations. Large files may receive partial coverage.
+
+Treat each grant as permission to learn information from that entire source through repeated questions. The phone receives answers and passage labels. The worker accepts no client path, scope, account, listing or write command. Document and note questions run without profile or memory context. The server rechecks authorization before returning results. Revocation cannot recall displayed text or stop inference already running.
+
+#### Upgrading from 0.7.1
+
+Follow [release operations](RELEASES.md) to install the approved 0.7.3 maintenance bootstrap first. A local installation folder is outside signed discovery. The worker manifest here targets v0.8.0-rc.1 and the desktop base version is 0.8.0. Only an authorized test account on the RC channel can see the candidate. Stable promotion requires a separate reviewed manifest and signed stable tag. The native app installs separately. Keep 0.7.2 desktop artwork and Dock behavior when testing.
+
+#### Mac verification and rollback
+
+Test in an isolated macOS account first. Stage a complete reviewed worker package using `web_release.package` with the existing pinned key and compiled verifier. Build the matching native app separately. Keep a backup of the previous app directory. Run `LEMMA_LOOPBACK_TEST=1 sh scripts/check.sh` on macOS. Check `status` and `check-chat` with Ollama running. Pair over private Serve, verify temporary chat, then grant one source at a time using fictional, distinct Personal, Work and second-account markers. Check citations, inference labels and absence of unrelated markers. Try both English and Simplified Chinese. Import a file and a folder, edit an original, verify the snapshot, then remove it and check that it disappears from retrieval. Disable access mid-answer, then re-pair and verify grants are empty. Repeat after user switching and service restart.
+
+For rollback, turn access off, run the installed worker's `stop` command, restore the previous Remote/app directory and run its `start` and `pair` commands. Keep the private parent directory and account stores in place. A signed release is required for distribution through the web updater.
 
 ## Instances and updates
 
@@ -204,9 +237,13 @@ Lemma is the shared application. An instance is a private settings record in a m
 
 The personal record controls the Mac interface and the trusted phone interface. Each scope chooses its own reply preferences. The optional owner-only wallpaper.jpg lives beside the settings directory. Keep a separate copy in the private Remote directory for paired phones. Restart after changing settings. Never include account data, wallpapers, keys or trust records in the checkout. Guest access also requires an owner-only secondary.json in Remote with distinct host and guest login fields. Restrict sharing to the guest service port.
 
-Delete chat clears the current transcript and draft on that device. Lemma does not archive chats. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access remains disabled.
+Delete chat clears the current transcript and draft on that device. Lemma does not archive chats. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access defaults to off.
 
-For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Check web updates in the Mac Updates sheet or Check for updates in the paired web chat. Confirm a specific version. The worker checks the signed Git tag and package version, runs tests, retains the previous code under Remote/previous-*/app and replaces only Remote/app. Reload the phone after the login service restarts. A failure after restart may require manual recovery. Keep the account logged in. No remote shell or signing key is needed. A listing alone does not authenticate a release.
+### Software updates
+
+Phase 7D.1 takes priority over conversation continuity. The 0.7.3 maintenance target introduces a direct upgrade from the 0.7.1 stable updater. See [release management](RELEASES.md) for signing, one-time authorization, iPhone installation, channel limits and rollback. An approved release changes only web UI and worker code. Each account starts on Stable.
+
+For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Software updates on the authorized phone. A managed account uses its independent recovery agent. Keep the previous tree under Remote/previous-*/app. Signed web releases preserve the installed public key. Existing accounts without the agent can use the local stable updater.
 
 ## Remote development
 

@@ -64,6 +64,7 @@ def preflight(ts=None):
 
 
 def run():
+    started = time.time()
     FLAG.unlink(missing_ok=True)
     with DB.locked() as state:
         config = state["binding"]
@@ -97,6 +98,13 @@ def run():
                                                   session.origin.rsplit(":",1)[0]+":8443")
                             or info["Self"]["ID"] != config["node"]):
                         break
+                    # Confirm the running process and the actual Serve proxy destination.
+                    serve = query(config["ts"], "serve", "status") or {}
+                    targets = [entry.get("Handlers", {}).get("/", {}).get("Proxy", "").rstrip("/")
+                               for entry in (serve.get("Web") or {}).values()]
+                    if f"http://127.0.0.1:{server.server_port}" in targets:
+                        web_release.write(DATA / "health", dict(version=original, started=started,
+                                          time=time.time(), pid=os.getpid()))
                     FLAG.write_text(str(os.getpid()))
                     check_at = time.monotonic()+20
                 server.handle_request()
@@ -155,6 +163,47 @@ def install():
     sys.exit("Agent installed but not ready. Check Tailscale and macOS Login Items, then run status.")
 
 
+def recovery_agent():
+    label = LABEL + ".recovery"
+    target = DATA / "Recovery"
+    plist_path = PLIST.with_name(label + ".plist")
+    if not plist_path.exists():
+        if ROOT != DATA / "app":
+            raise ValueError("Use the installed service")
+        (DATA / "jobs").mkdir(mode=0o700, exist_ok=True)
+        (target / "scripts").mkdir(mode=0o700, parents=True, exist_ok=True)
+        for relative in ("web_release.py", "scripts/updater.py"):
+            shutil.copyfile(ROOT / relative, target / relative)
+        agent = plist()
+        agent.pop("KeepAlive")
+        agent.pop("RunAtLoad")
+        agent.update(Label=label, QueueDirectories=[str(DATA / "jobs")],
+                     ProgramArguments=[sys.executable, "-IB", str(target / "web_release.py"), "supervise"])
+        with plist_path.open("xb") as out:
+            plistlib.dump(agent, out)
+    try:
+        ctl("print", DOMAIN + "/" + label)
+    except subprocess.CalledProcessError:
+        ctl("bootstrap", DOMAIN, str(plist_path))
+
+
+def update_permission(limit):
+    with DB.locked() as state:
+        generation = state["browser"]["generation"]
+    if limit != "off":
+        recovery_agent()
+    with DB.locked(True) as state:
+        device = state["browser"]
+        if device["generation"] != generation or device["until"] <= time.time():
+            raise ValueError("Pairing changed")
+        if limit == "off":
+            device.pop("updates", None)
+        else:
+            import secrets
+            device["updates"] = dict(limit=limit, channel="stable", revision=secrets.token_hex(16))
+    print("Browser software update permission:", limit)
+
+
 def main(command):
     os.umask(0o077)
     if command=="self-test":
@@ -162,6 +211,8 @@ def main(command):
             if not (ROOT/"trusted_phone"/asset).read_bytes():
                 raise ValueError("Missing asset")
         return
+    if command in ("updates-stable", "updates-rc", "updates-dev", "updates-off"):
+        return update_permission(command.split("-")[1])
     if command=="run":
         return run()
     if command=="preflight":
@@ -177,6 +228,22 @@ def main(command):
     if command=="install":
         install()
         command="pair"
+    if command == "access":
+        from chat_contract import CAPABILITIES
+        with DB.locked() as state:
+            device = state.get("browser", {})
+            if device.get("until", 0) <= time.time():
+                sys.exit("Pair a browser first.")
+            generation = device["generation"]
+            print("Current access:", ", ".join(device.get("access", [])) or "off")
+        print("Replace paired browser access. Enter space-separated sources or off:")
+        print(" ".join(CAPABILITIES))
+        modes = input().split()
+        if not modes or (modes != ["off"] and not set(modes) <= set(CAPABILITIES)):
+            sys.exit("Invalid sources. Access unchanged.")
+        DB.set_access(generation, [] if modes == ["off"] else modes)
+        print("Access updated. Reload Safari.")
+        return
     if command=="revoke":
         DB.revoke()
         print("Browser access revoked. Pending codes cancelled.")
@@ -202,7 +269,7 @@ def main(command):
             print("Open in regular Safari:",host)
             print("One-time code (5 minutes):",DB.invite())
     else:
-        sys.exit("Use status, pair, revoke, stop or start.")
+        sys.exit("Use status, pair, access, revoke, stop or start.")
 
 
 if __name__=="__main__":

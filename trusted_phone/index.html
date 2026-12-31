@@ -17,15 +17,25 @@
 <form id="pair"><label for="code">One-time code</label>
 <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="10" pattern="[0-9]{10}" required>
 <button>Connect</button></form>
-<p>Personal chat only. Each question stands alone. Saved memories, files and Work are unavailable.</p>
+<p>Personal chat only. Each question stands alone. Personal sources require Mac approval. Work is unavailable.</p>
 </section>
 <section id="log" hidden aria-label="Conversation" aria-live="polite"></section>
 </main>
 <footer><div id="status" role="status">Checking this browser…</div>
+<label id="source" hidden>For this question <select id="mode"></select></label>
 <form id="chat" hidden>
 <textarea id="question" rows="2" aria-label="Question" placeholder="Ask a question…" maxlength="1000" required></textarea>
 <button>Send</button></form>
-<nav id="tools" hidden><button id="clear">Delete chat</button><button id="update">Check for updates</button></nav>
+<nav id="tools" hidden><button id="clear">Delete chat</button><button id="update">Software updates</button></nav>
 <small id="note">Lemma · Private connection</small>
 </footer>
+<dialog id="software" aria-labelledby="softwareTitle">
+  <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate">×</button></div>
+  <div id="progress" role="status"></div>
+  <dl id="versions"></dl>
+  <label id="channelLabel" for="channel"></label>
+  <select id="channel"></select>
+  <section id="review" hidden><h3 id="releaseName"></h3><p id="changes"></p><p id="compat"></p></section>
+  <div id="actions"></div>
+</dialog>
 </body></html>
