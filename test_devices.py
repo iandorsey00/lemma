@@ -187,3 +187,53 @@ class Updates(unittest.TestCase):
             web_release.JOB.touch()
             with self.assertRaises(ValueError):
                 remote_service.refresh_recovery()
+
+    def test_planned_legacy_restore_requires_safe_registry_at_each_boundary(self):
+        case = test_release_management.Account()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        case.allow()
+        current, target = "v0.11.0-rc.1", "v0.7.3"
+        (case.app/"VERSION").write_text(current)
+        (case.app/"web_release.py").write_text("current")
+        case.live(current)
+        backup = case.data/"previous-test/app"
+        backup.mkdir(parents=True)
+        (backup/"VERSION").write_text(target)
+        web_release.write(web_release.STATE, dict(previous=dict(
+            version=target, slot="previous-test", digest=web_release.digest(backup))))
+
+        def blocked(reason):
+            status = case.send("/software")
+            self.assertIsNone(status["previous"])
+            self.assertEqual(status["restoreIssue"], reason)
+            with self.assertRaises(Rejected):
+                case.send("/restore")
+
+        blocked("supervisor")
+        agent = case.data/"Recovery/web_release.py"
+        agent.parent.mkdir()
+        agent.write_text("current")
+        peer = case.db.enroll(case.db.invite("Tablet"), "other")
+        blocked("devices")
+        case.db.revoke(peer["generation"])
+        primary = case.db.check("key")
+        case.db.set_access(primary, ["memories"])
+        blocked("devices")
+        case.db.set_access(primary, [])
+        offer = case.send("/restore")["confirmation"]
+        code = case.db.invite("Tablet")
+        with self.assertRaises(Rejected):
+            case.send("/install", **offer)
+        self.assertFalse(web_release.JOB.exists())
+        blocked("devices")
+        case.db.revoke(case.db.enroll(code, "other")["generation"])
+        case.send("/install", **case.send("/restore")["confirmation"])
+        # A change after confirmation and before the exchange must also stop it.
+        case.db.invite("Tablet")
+        with patch.object(web_release, "exchange") as swap:
+            web_release.supervise()
+            swap.assert_not_called()
+        self.assertEqual(web_release.installed(case.data), current)
+        self.assertEqual(case.send("/software")["phase"], "failed")
+        self.assertEqual(case.db.check("key"), primary)

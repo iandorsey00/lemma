@@ -275,6 +275,32 @@ def readiness(until):
     return result
 
 
+def legacy_restore_issue(state, current, target):
+    """Manual cross-version restores only. Never impede emergency recovery."""
+    if not updater.web_version(target)[:3] < (0, 11, 0) <= updater.web_version(current)[:3]:
+        return None
+    # The bridge cannot revoke additional slots. Previously granted capabilities
+    # can reappear on a subsequent upgrade. Keep only the primary update grant.
+    primary = state.get("browser", {})
+    if (not primary or state.get("devices") or state.get("invite", {}).get("until", 0) > time.time()
+            or any(primary.get(k) for k in ("access", "memory", "history"))):
+        return "devices"
+    # A pre-0.11 supervisor cannot make the same check under the final lock.
+    app, agent = DATA/"app/web_release.py", DATA/"Recovery/web_release.py"
+    try:
+        if (app.is_symlink() or agent.is_symlink() or not app.is_file()
+                or not agent.is_file() or agent.read_bytes() != app.read_bytes()):
+            return "supervisor"
+    except OSError:
+        return "supervisor"
+    return None
+
+
+def check_restore(state, current, target):
+    if legacy_restore_issue(state, current, target):
+        raise PermissionError("Prepare rollback on the Mac first")
+
+
 def status(permission):
     saved = read(STATE)
     active = read(JOB)
@@ -287,13 +313,14 @@ def status(permission):
         previous = {}
     if saved.get("phase") == "awaiting" and saved.get("expires", 0) < time.time():
         saved["phase"] = "idle"
+    issue = legacy_restore_issue(read(DATA/"trust.json"), current, previous["version"]) if previous else None
     return dict(current=current, desktop=desktop(), channel=permission["channel"],
                 channels=channels(permission), phase=active.get("phase", saved.get("phase", "idle")),
                 busy=bool(active), target=active.get("release", {}).get("version"),
                 last=saved.get("last"), health=health.get("time"), running=health.get("version"),
                 failedAt=saved.get("failedAt"), backupAt=saved.get("backupAt"),
                 ready=healthy(current, 0), blocked=(DATA / "interrupted-job").exists(),
-                previous=previous.get("version"), error=saved.get("error"))
+                previous=None if issue else previous.get("version"), restoreIssue=issue, error=saved.get("error"))
 
 
 class Offer:
@@ -336,6 +363,9 @@ class Offer:
             saved.pop("error", None)
             write(STATE, dict(saved, phase="checking"))
             try:
+                if path == "/restore":
+                    with registry.locked() as state:
+                        check_restore(state, installed(DATA), saved["previous"]["version"])
                 return self.review(generation, permission, path == "/restore", saved)
             except Exception:
                 write(STATE, dict(saved, phase="failed", error="checking"))
@@ -380,6 +410,8 @@ class Offer:
                     or body != confirmation or installed(DATA) != job["expected"]
                     or grant(state, generation) != job["permission"]):
                 raise ValueError("Offer expired")
+            if job["restore"]:
+                check_restore(state, job["expected"], job["release"]["version"])
             write(JOB, job)
         return {"accepted": True}
 
@@ -431,7 +463,10 @@ def activate(job, saved, progress):
     fd = os.open(DATA, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
-        permission = grant(read(DATA / "trust.json"), job["generation"])
+        state = read(DATA / "trust.json")
+        permission = grant(state, job["generation"])
+        if job["restore"]:
+            check_restore(state, job["expected"], job["release"]["version"])
         if (permission != job["permission"] or installed(DATA) != job["expected"]
                 or not healthy(job["expected"], 0)):
             raise PermissionError("Authorization or installation changed")

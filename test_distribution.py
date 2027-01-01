@@ -32,7 +32,11 @@ class Distribution(unittest.TestCase):
                 module.package(ROOT,candidate,ROOT/"LICENSE",ROOT/"LICENSE")
                 for locale in ("","zh-Hans"):
                     page=(candidate/"trusted_phone"/locale/"index.html").read_text()
-                    self.assertIn(text,unescape(page))
+                    # Compare the actual displayed block, including whitespace and
+                    # disclaimer. A match elsewhere in markup is insufficient.
+                    self.assertEqual(page.count('id="licensing"'), 1)
+                    block=page.split('id="licensing"',1)[1].split("<pre>",1)[1].split("</pre>",1)[0]
+                    self.assertEqual(text, unescape(block))
                 if module is web_release:
                     for name in names:
                         self.assertEqual((candidate/name).read_bytes(),(ROOT/name).read_bytes())

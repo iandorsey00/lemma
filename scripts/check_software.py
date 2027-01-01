@@ -1,10 +1,8 @@
 """Optional phone-sized browser checks with an existing Playwright installation."""
 import json
-from pathlib import Path
 import sys
 from playwright.sync_api import sync_playwright
-
-ROOT = Path(__file__).resolve().parents[1] / "trusted_phone"
+from browser_fixture import dispatch
 
 
 def exercise(browser, language):
@@ -18,9 +16,10 @@ def exercise(browser, language):
     installs = []
 
     def handle(route):
-        path = route.request.url.split("/")[-1]
-        if path in ("", "app.js", "style.css"):
-            return route.fulfill(path=ROOT / (path or language + "index.html"))
+        path = dispatch(route, "https://demo.invalid", language)
+        if path is None:
+            return
+        path = path[1:]
         body = route.request.post_data_json
         if path in ("pair", "resume"):
             return route.fulfill(json={"name": "Demo", "updates": True})
@@ -40,6 +39,8 @@ def exercise(browser, language):
             route.fulfill(json=info)
             info.update(phase="completed", busy=False, current=version)
             return
+        if path not in ("software","channel","cancel"):
+            return route.fulfill(status=404,body="")
         route.fulfill(json=info)
 
     page.route("**/*", handle)

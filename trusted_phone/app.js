@@ -4,14 +4,18 @@ const el=id=>document.getElementById(id);
 const statusMessage=text=>{
   el('status').textContent=navigator.onLine?text:tr('Offline · Check your connection','离线 · 请检查网络');
 };
-let key, db, view=0;
+let key, db, view=0, enrolling=false;
 const b64=buffer=>btoa(String.fromCharCode(...new Uint8Array(buffer)));
 const utf8=new TextEncoder();
 function database(){
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open('lemma-trust',1);
     req.onupgradeneeded=()=>req.result.createObjectStore('keys');
-    req.onsuccess=()=>resolve(req.result);
+    req.onblocked=()=>reject();
+    req.onsuccess=()=>{
+      req.result.onversionchange=()=>{req.result.close();db=null};
+      resolve(req.result);
+    };
     req.onerror=()=>reject(req.error);
   });
 }
@@ -20,15 +24,22 @@ function stored(value,slot='browser'){
     const tx=db.transaction('keys',value===undefined?'readonly':'readwrite');
     const store=tx.objectStore('keys');
     const req=value===undefined?store.get(slot):value===null?store.delete(slot):store.put(value,slot);
-    tx.oncomplete=()=>resolve(req.result);
-    tx.onabort=()=>reject(tx.error);
+    if(value && slot==='browser')store.delete('pending');
+    tx.oncomplete=()=>resolve(value===undefined?req.result:undefined);
+    tx.onabort=()=>reject(tx.error||Error('aborted'));
   });
 }
 async function post(path,body,extra={},keepalive=false){
-  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...extra},
-    body,keepalive,cache:'no-store',credentials:'omit',redirect:'error'});
-  if(!r.ok) throw new Error(String(r.status));
-  return r.json();
+  const bounded=['/challenge','/pair','/resume'].includes(path)||
+    (path==='/history'&&JSON.parse(body).op==='list');
+  const controller=bounded?new AbortController():null;
+  const deadline=bounded?setTimeout(()=>controller.abort(),15000):null;
+  try{
+    const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...extra},
+      body,keepalive,cache:'no-store',credentials:'omit',redirect:'error',signal:controller?.signal});
+    if(!r.ok)throw Error(String(r.status));
+    return await r.json();
+  }finally{clearTimeout(deadline)}
 }
 async function preparePost(path,data){
   const pair=key;
@@ -59,6 +70,7 @@ async function discard(token,op='clear'){
 function leavePage(){
   // Hand the browser a ready-to-send request. Unload may interrupt signing.
   if(cleanupPost)cleanupPost(true).catch(()=>{});
+  enrolling=false;
   reset();
 }
 let memorySerial=0, memoryTimer;
@@ -242,9 +254,16 @@ function reset(){
 function invite(message){
   reset();
   el('pairing').hidden=false;
+  // The bridge delivers fixed assets. Keep one notice accessible even when unpaired.
+  el('licensing').open=false;
+  el('pairing').append(el('licensing'));
+  el('pair').hidden=false;
+  el('checkTrust').hidden=true;
   statusMessage(message);
 }
 function display(reply){
+  el('licensing').open=false;
+  el('settings').append(el('licensing'));
   permissions=fingerprint(reply);
   later();
   el('composer').hidden=el('settingsButton').hidden=el('newChat').hidden=false;
@@ -291,25 +310,45 @@ function display(reply){
   showHint();sizeComposer();
   statusMessage(tr('Connected to Mac','已连接 Mac'));
 }
+// Existing clients may have lost the response before promoting 'pending'.
+// Accept either proven identity. Never resubmit an invitation on reload.
+async function knownBrowser(id){
+  key=null;
+  for(const slot of ['browser','pending']){
+    const pair=await stored(undefined,slot).catch(()=>{throw Error('read')});
+    if(id!==view)return;
+    if(!pair)continue;
+    if(pair.privateKey?.extractable!==false)throw Error('read');
+    key=pair;
+    try{return await signed('/resume',{device:true})}
+    catch(e){if(e.message!=='401')throw e}
+  }
+}
+function checkAgain(stage){
+  const advice=stage==='response'?
+    tr('Pairing result unknown. Check this browser before using another code.',
+       '配对结果未知。请先检查此浏览器，再使用新配对码。'):
+    stage==='rejected'?
+    tr('Pairing rejected. Check the device and code on your Mac.',
+       '配对被拒绝。请在 Mac 上检查设备和配对码。'):
+    stage==='lock'?
+    tr('Close other tabs and try again in updated Safari.',
+       '请关闭其他标签页，在更新版 Safari 中重试。'):
+    tr('Cannot verify secure storage. Use regular Safari with website data enabled. Check the device on your Mac before retrying.',
+       '无法验证安全存储。请使用允许网站数据的 Safari 普通窗口。重试前请在 Mac 上检查设备。');
+  invite(advice+' ['+stage+']');
+  el('pair').hidden=true;
+  el('checkTrust').hidden=false;
+}
+el('checkTrust').onclick=()=>resume();
 async function resume(){
+  if(enrolling)return;
   reset();
   const id=view;
   try{
     if(!db) db=await database();
-    key=await stored();
-    const pendingPair=await stored(undefined,'pending');
-    let result;
-    if(key){
-      try{result=await signed('/resume',{device:true})}
-      catch(error){if(!pendingPair||error.message!=='401')throw error}
-    }
-    if(!result&&pendingPair){
-      // An interrupted enrollment may have succeeded on the Mac.
-      key=pendingPair;
-      result=await signed('/resume',{device:true});
-      await stored(key);
-    }
-    if(pendingPair)await stored(null,'pending');
+    const result=await knownBrowser(id);
+    if(id!==view)return;
     if(!result)return invite(tr('Authorization required','需要授权'));
     let pending;
     try{pending=sessionStorage.getItem(cleanupKey)}catch{}
@@ -317,27 +356,57 @@ async function resume(){
     if(id===view)display(result);
   }catch(e){
     if(id!==view)return;
-    if(e.message==='401')invite(tr('Pair again using a fresh Mac code.','请在 Mac 上获取新的配对码，重新配对。'));
-    else {statusMessage(tr('Reconnecting · Check Tailscale and your Mac','重新连接中 · 请检查 Tailscale 和 Mac'));later(5000)}
+    if(!db||e?.message==='read')return checkAgain('read');
+    statusMessage(tr('Reconnecting · Check Tailscale and your Mac','重新连接中 · 请检查 Tailscale 和 Mac'));
+    later(5000);
   }
 }
 el('pair').onsubmit=async e=>{
   e.preventDefault();
+  if(enrolling||el('pair').hidden||el('pairing').hidden)return;
+  const code=el('code').value;
+  if(!/^[0-9]{10}$/.test(code))return;
+  el('code').value='';
   const button=e.target.querySelector('button');
-  button.disabled=true;
+  enrolling=button.disabled=true;
   const id=view;
+  let stage='lock';
   try{
-    const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
-    await stored(pair,'pending');
-    key=await stored(undefined,'pending');
-    if(!key || key.privateKey.extractable)throw new Error('storage');
-    const code=el('code').value;
-    const reply=await signed('/pair',{code});
-    await stored(key);
-    await stored(null,'pending');
-    if(view===id)display(reply);
-  }catch{statusMessage(tr('Pairing failed. Use regular Safari and check your Mac code.','配对失败。请使用 Safari 普通浏览窗口，并核对 Mac 上的配对码。'))}
-  finally{button.disabled=false;el('code').value=''}
+    await navigator.locks.request('lemma-trust-write',{ifAvailable:true},async lock=>{
+      if(!lock)throw Error();
+      // Another tab could have finished while this form was open.
+      stage='response';
+      const existing=await knownBrowser(id);
+      if(id!==view)return;
+      if(existing)return display(existing);
+      if(key&&!confirm(tr('Replace the inactive key? Check the device list on your Mac first.',
+                         '要替换失效的密钥吗？请先检查 Mac 上的设备列表。')))return;
+      statusMessage(tr('Checking secure storage… If frozen, close the tab and check your Mac before retrying.',
+                       '正在检查安全存储… 若页面卡住，请关闭标签页并先在 Mac 上检查。'));
+      stage='generate';
+      const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
+      if(view!==id)return;
+      stage='write';
+      await stored(pair);
+      stage='verify';
+      const saved=await stored();
+      if(saved?.privateKey?.extractable!==false)throw Error();
+      const data=crypto.getRandomValues(new Uint8Array(32));
+      const alg={name:'ECDSA',hash:'SHA-256'};
+      const proof=await crypto.subtle.sign(alg,saved.privateKey,data);
+      if(!await crypto.subtle.verify(alg,pair.publicKey,proof,data)||
+         !await crypto.subtle.verify(alg,saved.publicKey,proof,data))throw Error();
+      if(view!==id)return;
+      key=saved;
+      stage='response';
+      const send=await preparePost('/pair',{code});
+      if(view!==id)return;
+      const reply=await send();
+      if(view===id)display(reply);
+    });
+  }catch(error){
+    if(view===id)checkAgain(error?.message==='read'?'read':stage==='response'&&error?.message==='403'?'rejected':stage);
+  }finally{enrolling=button.disabled=false}
 };
 // Saved data stays in this page's memory. The Mac owns order, status and permissions.
 const uid=()=>crypto.randomUUID();
@@ -566,7 +635,7 @@ function showHint(){
   el('hint').textContent=selected?tr('Saved on your Mac. Continue here or on desktop.','保存在 Mac 上，可随时跨设备继续。'):
     tr('Temporary chat · Each question stands alone.','临时聊天 · 每次提问相互独立。');
 }
-let reconnectTimer, permissions='', checking=false;
+let reconnectTimer, permissions='', checking=false, refreshPending=false;
 function fingerprint(r){
   return JSON.stringify([r.history,r.access,r.memory,r.updates,r.revision]);
 }
@@ -575,14 +644,16 @@ function later(delay=30000){
   if(!document.hidden&&navigator.onLine)reconnectTimer=setTimeout(reconnect,delay);
 }
 async function reconnect(){
-  if(document.hidden||!el('pairing').hidden||!navigator.onLine||checking)return;
+  if(document.hidden||!el('pairing').hidden||!navigator.onLine)return;
+  if(checking){refreshPending=true;return}
   if(el('log').hidden)return resume();
   const id=view;
   checking=true;
   try{
     const rights=await signed('/resume',{permissions:true});
-    if(view!==id){later();return}
+    if(view!==id||document.hidden||refreshPending){later();return}
     if(fingerprint(rights)!==permissions)return resume();
+    if(el('drawer').open&&!el('matches').querySelector('details[open]'))listChats();
     if(selected)await syncChat();
     else if(!liveKey)statusMessage(tr('Connected to Mac','已连接 Mac'));
     later();
@@ -592,7 +663,10 @@ async function reconnect(){
       statusMessage(tr('Reconnecting to Mac…','正在重新连接 Mac…'));
       later(5000);
     }
-  }finally{checking=false}
+  }finally{
+    checking=false;
+    if(refreshPending){refreshPending=false;later(0)}
+  }
 }
 window.addEventListener('offline',()=>{
   closeMemory();
@@ -601,6 +675,9 @@ window.addEventListener('offline',()=>{
   statusMessage(tr('Offline · Check Tailscale and your connection','离线 · 请检查 Tailscale 和网络连接'));
 });
 window.addEventListener('online',reconnect);
+window.addEventListener('focus',()=>{
+  if(!el('log').hidden)reconnect();
+});
 
 function clearState(){
   composing=false;
@@ -661,6 +738,10 @@ function errorMessage(e){
     closeMemory();
     temporary();
     grants=[];
+    // A single unavailable chat need not mean that all history was revoked.
+    // Force a new authenticated snapshot even when the rights are unchanged.
+    permissions='';
+    later(1000);
     controls();
     el('mode').length=1;
     statusMessage(tr('Chat unavailable or access changed. Reload to refresh.','对话不可用或权限已更改。请刷新。'));
@@ -834,12 +915,19 @@ async function manage(item,op){
     }
   }
 }
+function invalidateList(){
+  clearTimeout(listTimer);
+  ++listSerial;
+  el('matches').replaceChildren();
+}
 async function listChats(){
+  if(!el('drawer').open||document.hidden||!allowed('read'))return;
   const serial=++listSerial;
   clearTimeout(listTimer);
   try{
     const reply=await signed('/history',{op:'list',query:el('find').value,archived:archive,offset:page*32});
-    if(serial!==listSerial||!el('drawer').open)return;
+    if(serial!==listSerial||!el('drawer').open||document.hidden)return;
+    if(!reply.items.length&&page){page=0;return listChats()}
     const list=el('matches');
     list.replaceChildren();
     if(!reply.items.length)node('p',tr('No conversations','暂无对话'),list);
@@ -881,7 +969,7 @@ async function listChats(){
     }
     if(page)button(list,tr('Back','上一页'),()=>{page--;listChats()},'quiet');
     if(reply.more)button(list,tr('More','下一页'),()=>{page++;listChats()},'quiet');
-    listTimer=setTimeout(()=>{if(!list.querySelector('details[open]'))listChats();else scheduleList()},5500);
+    scheduleList();
   }catch(e){
     if(serial===listSerial){el('drawer').close();errorMessage(e)}
   }
@@ -891,6 +979,9 @@ function scheduleList(){
   listTimer=setTimeout(()=>el('matches').querySelector('details[open]')?scheduleList():listChats(),5500);
 }
 el('historyButton').onclick=()=>{
+  if(!allowed('read'))return;
+  invalidateList();
+  el('find').value='';
   page=0;archive=false;
   el('archived').checked=false;
   el('createRow').hidden=!allowed('write');
@@ -899,7 +990,12 @@ el('historyButton').onclick=()=>{
   for(const option of el('mode').options)el('newSource').add(new Option(sources[option.value],option.value));
   el('drawer').showModal();listChats();
 };
-el('drawer').onclose=()=>{clearTimeout(listTimer);++listSerial;el('matches').replaceChildren();el('find').value=''};
+el('drawer').onclose=()=>{
+  // A queued close event can arrive after a rapid reopen.
+  if(el('drawer').open)return;
+  invalidateList();
+  el('find').value='';
+};
 el('closeDrawer').onclick=()=>el('drawer').close();
 el('newSaved').onclick=()=>manage({},'create');
 el('deleteAll').onclick=()=>manage({},'clear');
@@ -1008,7 +1104,11 @@ el('chat').onsubmit=event=>{
   else temporaryQuestion(text,el('mode').value);
 };
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){clearTimeout(timer);clearTimeout(reconnectTimer);el('drawer').close()}
+  if(document.hidden){
+    clearTimeout(timer);clearTimeout(reconnectTimer);
+    invalidateList();
+    ++syncSerial;
+  }
   else reconnect();
 });
 el('end').onclick=async()=>{
@@ -1087,6 +1187,10 @@ function showSoftware(info){
   row(tr('Last successful update','上次成功更新'),date(info.last));
   row(tr('Health check','健康检查'),date(info.health));
   row(tr('Rollback version','回滚版本'),info.previous);
+  if(info.restoreIssue)row(tr('Before rollback','回滚前'),info.restoreIssue==='devices'?
+    tr('Keep only the primary browser, clear data permissions and let pairing codes expire on the Mac.',
+       '请在 Mac 上仅保留主浏览器，清除数据权限并等待配对码过期。'):
+    tr('Refresh the recovery agent locally on the Mac.','请在 Mac 本机更新恢复代理。'));
   const check=value=>value?tr('Ready','正常'):tr('Check on Mac','请在 Mac 上检查');
   row(tr('Worker health','服务健康状态'),check(info.ready));
   if(info.failedAt)row(tr('Last failure','上次失败'),date(info.failedAt));
