@@ -147,10 +147,13 @@ def recent(db, cid, budget=6000):
     return pairs[::-1]
 
 
-def respond(scope, root, mode, stamp, question, history, selected, emit, cancelled):
+def respond(scope, root, mode, stamp, question, history, selected, emit, cancelled, saved=False):
     current, source = snapshot(root, mode, scope)
     require(current == stamp)
     identity = conversation.assistant(scope)
+    instruction = memory.guidance(question, identity.language == "zh-Hans", saved)
+    if instruction:
+        return instruction, []
     stream = model.Stream(emit)
     stream.cancelled = cancelled
     tokens = [(var, var.set(value)) for var, value in (
@@ -479,7 +482,7 @@ class Store:
         with lock:
             try:
                 text, refs = respond(self.scope, self.root, row["source"], row["stamp"],
-                                     question, history, selected, emit, cancelled)
+                                     question, history, selected, emit, cancelled, saved=True)
                 status = "completed"
             except model.Unavailable:
                 status = "unavailable"

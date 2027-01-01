@@ -44,6 +44,10 @@ python3 -B local_intelligence.py . query "How does semantic search work?"
 python3 -B local_intelligence.py . chat --semantic
 ```
 
+## Memory review · Phase 8A draft
+
+[Review original wording and control memory](MEMORY.md) in Personal or Work. Upgrade both clients and verify a backup before opting in. Suggestions use saved source-free user turns only. Approval retains a separate copy. Temporary chat creates no suggestions. Paired review and editing require additional Mac grants.
+
 ## Model and language controls · Phase 7E draft
 
 Choose Quality, Fast or Automatic under **Lemma → Settings** for new chats. In paired Safari expand **Model** above the composer and use **Use for new chats**. The Mac and each browser have their own default. In a saved chat the selector changes that conversation on both upgraded clients. Quality stays the initial default. Work remains Mac-only.

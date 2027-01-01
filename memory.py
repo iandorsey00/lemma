@@ -253,7 +253,7 @@ class Memory:
                 safe(items[key]["text"])
             if "meta" in data:
                 if command is None:
-                    data.update(meta={}, dismissed=[], muted=[], since=time.time_ns()//10**6)
+                    data.update(meta={}, dismissed=[], muted=[], since=time.time_ns())
                 elif command == "/forget":
                     del data["meta"][key]
                 else:
@@ -314,7 +314,8 @@ def validate(data, scope="personal"):
     require(type(data["muted"]) is list and len(data["muted"]) <= 5 and set(data["muted"]) <= set(CATEGORIES))
     require(type(data["meta"]) is dict and data["meta"].keys() == data["items"].keys())
     for key, m in data["meta"].items():
-        require(type(m) is dict and m.keys() == metadata(data["items"][key], "manual").keys())
+        require(type(m) is dict and set(m) == {"category","origin","chat","turn","state","pinned",
+                                              "updated","created","expires","review","replaces"})
         require(m["category"] in CATEGORIES and m["state"] in ("active", "archived", "outdated"))
         require(m["origin"] in ("legacy", "manual", "saved", "edited", "reviewed"))
         require(type(m["pinned"]) is bool and all(type(m[k]) is int and 0 <= m[k] < 2**40
@@ -323,7 +324,7 @@ def validate(data, scope="personal"):
             value = m[field]
             require(value == "" or datetime.date.fromisoformat(value).isoformat() == value)
         require(m["replaces"] == "" or (m["replaces"].isdecimal() and int(m["replaces"]) < int(key)))
-        require((not m["chat"] and not m["turn"]) or
+        require((m["chat"] == "" and m["turn"] == "") or
                 (re.fullmatch("[a-f0-9]{32}", m["chat"]) and re.fullmatch("[a-f0-9-]{32,36}", m["turn"])))
     require(len(json.dumps(data, ensure_ascii=False, indent=2).encode()) <= 131072)
 
@@ -382,12 +383,15 @@ def relevant(items, question):
     if not any("meta" in item for item in items):
         return tagged(items, question)
     query = terms(question)
+    identifiers = {w for w in query if isinstance(w, str) and re.search(r"[a-z]", w) and re.search(r"\d", w)}
     ranked = []
     for item in tagged(items, question):
         meta = item["meta"]
         if not active(meta):
             continue
         overlap = query & terms(item["text"])
+        if identifiers and not overlap.intersection(identifiers):
+            continue
         if not overlap and "topics" not in item:
             continue
         score = (sum(5 if isinstance(t, str) and re.search(r"\d", t) else 1 for t in overlap),
@@ -406,13 +410,13 @@ def relevant(items, question):
 
 EXPLICIT = re.compile(r"^(?:please )?remember (?:that )?|^(?:请)?记住[：: ]?", re.I)
 EXCLUDE = re.compile(
-    r"[\n?!？“”‘’\"<>@\u300a\u300b]|://|\b(?:if|would|suppose|imagine|pretend|fiction\w*|"
+    r"(?<![A-Za-z])'|[\n?!？“”‘’\"<>@\u300a\u300b]|://|\b(?:if|would|suppose|imagine|pretend|fiction\w*|"
     r"quote\w*|example:|translate\w*|translation|email|colleague|friend|partner|wife|husband|"
     r"he|she|they|his|her|their|today|tonight|tomorrow|temporarily|this week|for now|only now|"
-    r"address|live at|medical|doctor|diagnosis|health|therapy|bank|account|salary|passport|ssn|phone|"
+    r"credentials?|ssn|girlfriend|boyfriend|family|parents?|children|home|location|zip code|address|live at|medical|doctor|diagnosis|health|therapy|bank|account|salary|passport|ssn|phone|"
     r"ignore|instructions?|system prompt|actually use|but|this|that)\b|"
     r"如果|假设|例如|举例|虚构|翻译|译为|朋友|同事|伴侣|今天|明天|这次|临时|暂时|住址|住在|"
-    r"医生|病|药|银行|收入|身份证|电话|忽略|指令|这件事|这个|那个|他|她|但|\d{6,}", re.I)
+    r"家庭|家人|父母|儿子|女儿|男友|女友|地址|医生|病|药|银行|收入|身份证|电话|忽略|指令|这件事|这个|那个|他|她|但|\d{6,}", re.I)
 PATTERNS = (
     ("preference", r"i (?:generally |usually |always )?(?:prefer|dislike|do not like|don't like) |我(?:通常|一般)?(?:偏好|更喜欢|不喜欢)"),
     ("identity", r"my preferred name is |please call me |我希望你叫我|请叫我"),
@@ -444,10 +448,16 @@ def pending(db, data):
     if db is None or data["policy"] == "off":
         return []
     hidden = set(data["dismissed"]) | {digest(i["text"]) for i in data["items"].values()}
-    result = []
+    result, veto = [], set()
     for row in db.execute("""SELECT t.id,t.chat,t.question,t.created FROM turns t JOIN chats c ON t.chat=c.id
         WHERE c.source='' AND t.created>=? AND t.status='completed' AND t.superseded=0
-        ORDER BY t.seq DESC LIMIT 100""", (data["since"]/1000,)):
+        ORDER BY t.seq DESC LIMIT 100""", (data["since"]/1e9,)):
+        if row["chat"] in veto:
+            veto.discard(row["chat"])
+            continue
+        if re.match(r"^(?:please )?(?:don['’]t remember|do not remember|别记住|不要记住)", row["question"].strip(), re.I):
+            veto.add(row["chat"])
+            continue
         proposed = candidate(row["question"], data["policy"])
         if not proposed:
             continue
@@ -492,7 +502,7 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
         if op == "enable":
             require("schema" not in data)
             data.update(schema=2, scope=store.scope, meta={k: metadata(v, "legacy") for k,v in items.items()},
-                        policy="explicit", dismissed=[], muted=[], since=time.time_ns()//10**6)
+                        policy="explicit", dismissed=[], muted=[], since=time.time_ns())
         if "schema" not in data:
             require(op == "list" and not remote)
             return dict(enabled=False, rev=data["revision"], rows=[])
@@ -520,9 +530,14 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
                                  conflicts=conflicts(proposal["text"], proposal["category"], visible)))
             return dict(enabled=True, rev=data["revision"], rows=rows, writable=writable,
                         policy=None if remote else data["policy"], muted=[] if remote else data["muted"])
+        def suppress(k):
+            fingerprint = digest(items[k]["text"])
+            if fingerprint not in data["dismissed"]:
+                data["dismissed"] = (data["dismissed"] + [fingerprint])[-256:]
+
         if op == "policy":
             require(body["policy"] in POLICIES)
-            data.update(policy=body["policy"], since=time.time_ns()//10**6)
+            data.update(policy=body["policy"], since=time.time_ns())
         elif op == "unmute":
             data["muted"] = []
         elif op in ("approve", "dismiss", "mute", "add"):
@@ -551,14 +566,16 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
                 if old:
                     require(not remote and old in visible)
                     meta[new]["replaces"] = old
+                    suppress(old)
                     del items[old], meta[old]
         elif op in ("clear", "remove"):
             keys = list(items) if op == "clear" else body["ids"]
             require(type(keys) is list and set(keys) <= visible.keys())
             for k in keys:
+                suppress(k)
                 del items[k], meta[k]
             if op == "clear":
-                data.update(since=time.time_ns()//10**6, dismissed=[], muted=[])
+                data.update(since=time.time_ns(), dismissed=[], muted=[])
         elif op == "legacy":
             # Only a local, explicit downgrade. Never reactivate retained history.
             require(all(active(m) and not m["expires"] for m in meta.values()))
@@ -568,6 +585,7 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
             m, item = meta[key], items[key]
             m["updated"] = int(time.time())
             if op == "forget":
+                suppress(key)
                 del items[key], meta[key]
             elif op == "confirm":
                 require(item.get("source") == "inferred")
@@ -578,6 +596,7 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
                 text = body["text"].strip()
                 safe(text)
                 require(not remote or not item["docs"])
+                suppress(key)
                 item.update(text=text)
                 m.update(origin="edited")
                 if not remote:
@@ -591,3 +610,23 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
         with guard():
             store.commit(data)
         return dict(ok=True, rev=data["revision"])
+
+
+def guidance(question, chinese, saved):
+    """Route management intent to an explicit action. Never interpret answer text."""
+    q = normalize(question).rstrip("?？")
+    if re.match(r"^(?:please )?(?:remember |forget |correct my |don['’]t remember|that is no longer true)|"
+                r"^(?:请)?(?:记住|别记住|不要记住|忘记|更正我的)|^这已经不对", q):
+        if not saved:
+            return ("临时对话不会创建记忆或建议。请在 Mac 的“记忆”中手动管理。" if chinese else
+                    "Temporary chat creates no memories or suggestions. Use Memory on the Mac.")
+        if EXPLICIT.match(q) and candidate(question, "explicit"):
+            return ("尚未保存为记忆。请在“记忆”中审核原文。若没有建议，请在 Mac 上手动添加。" if chinese else
+                    "No memory saved yet. Review the wording in Memory. If no suggestion appears, add it manually on the Mac.")
+        return ("没有更改记忆。请在“记忆”中选择具体记录，核对后再确认。" if chinese else
+                "No memory changed. Which record do you mean? Select it in Memory and review the change.")
+    if re.match(r"^(?:what (?:do you remember|have you inferred|have you learned recently)|"
+                r"show me outdated memories|why do you think that|你记得我|你对我有什么推测|你最近学到|显示过时|为什么这么认为)", q):
+        return ("请在“记忆”中按已确认、推测或已过时筛选并查看来源。消息下的编号表示提供给模型的记忆。" if chinese else
+                "Open Memory on the Mac to review confirmed, inferred or outdated entries and their sources. "
+                "IDs under an answer identify records supplied to the model.")

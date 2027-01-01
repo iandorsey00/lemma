@@ -665,6 +665,7 @@ def interaction(fd, args):
     prefs = "" if args.no_profile or args.scope == "work" else profile()
     memory = None if args.no_memory else Memory(args.scope)
     revision = None
+    active_ids = None
 
     def reset():
         nonlocal histories, previous
@@ -753,9 +754,11 @@ def interaction(fd, args):
             saved = []
             if memory is not None:
                 snapshot = memory.load()
-                if revision is not None and revision != snapshot["revision"]:
+                if revision is not None and (revision != snapshot["revision"] or
+                                             (active_ids is not None and active_ids != tuple(snapshot["items"]))):
                     reset()
                 revision = snapshot["revision"]
+                active_ids = tuple(snapshot["items"])
                 saved = list(snapshot["items"].values())
             research = command == "/docs" or (
                 command != "/chat" and fd is not None and research_turn(q, previous)
