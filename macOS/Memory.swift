@@ -122,7 +122,18 @@ private struct Entry: Decodable, Identifiable {
   }
 }
 
+private struct Usage: Decodable {
+  let count, used, limit, budget: Int
+
+  var summary: String {
+    let free = limit - count, bytes = budget - used
+    return tr("\(count)/\(limit) entries · \(used)/\(budget) UTF-8 bytes · \(free) entries and \(bytes) bytes left",
+              "\(count)/\(limit) 条 · \(used)/\(budget) UTF-8 字节 · 剩余 \(free) 条，\(bytes) 字节")
+  }
+}
+
 private struct CollectionReply: Decodable {
+  let usage: Usage?
   let rev: Int
   let enabled: Bool
   let rows: [Entry]
@@ -174,12 +185,19 @@ struct MemoryView: View {
     Task {
       defer { busy = false }
       if let change {
-        if let data = await send(change), let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           reply["ok"] as? Bool == true {
+        let data = await send(change) ?? Data()
+        let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any]
+        if reply?["ok"] as? Bool == true {
           notice = tr("Memory updated.", "记忆已更新。")
           composing = false
           editing = nil
           text = ""
+        } else if let reason = reply?["error"] as? String, ["bytes","count","legacy"].contains(reason) {
+          switch reason {
+          case "count": notice = tr("All 500 slots used. Edit, replace or forget an entry.", "已满 500 条。请编辑、替换或删除一条。")
+          case "bytes": notice = tr("Over 65,536 UTF-8 bytes. Shorten an entry.", "超出 65,536 个 UTF-8 字节。请缩短内容。")
+          default: notice = tr("Legacy limit exceeded. Resolve entries over 50 or 4,096 bytes.", "超出旧版限制。请先处理超过 50 条或 4,096 字节的记忆。")
+          }
         } else {
           notice = tr("Change unconfirmed. Review dates, duplicates, limits and the latest records.", "未确认更改。请检查日期、重复项、容量及最新记录。")
           composing = false
@@ -198,6 +216,9 @@ struct MemoryView: View {
   private func ask(_ op: String, _ summary: String, _ fields: [String: Any] = [:]) {
     guard let book else { return }
     preview = summary
+    if ["remove","forget","clear"].contains(op) {
+      preview += tr("\nSource conversations will remain.", "\n原始对话仍会保留。")
+    }
     pending = fields.merging(["op":op,"confirm":op,"rev":book.rev]) { _, new in new }
   }
 
@@ -257,7 +278,7 @@ struct MemoryView: View {
           }
           Button(tr("Forget", "忘记"), role: .destructive) { ask("forget", item.text, ["id":item.id]) }
         }
-      } label: { Image(systemName:"ellipsis.circle") }.fixedSize()
+      } label: { Image(systemName:"ellipsis.circle") }.accessibilityLabel(tr("Memory actions","记忆操作")).fixedSize()
     }.buttonStyle(.borderless).padding(.vertical, 4)
   }
 
@@ -268,12 +289,12 @@ struct MemoryView: View {
       Picker(tr("Category", "类别"), selection:$category) {
         ForEach(categories, id: \.self) { Text(labelFor($0)).tag($0) }
       }
-      if let editing, !editing.pending {
-        HStack {
-          TextField(tr("Review · YYYY-MM-DD", "复查 · YYYY-MM-DD"), text:$review)
-          TextField(tr("Expires · YYYY-MM-DD", "到期 · YYYY-MM-DD"), text:$expires)
-        }
-      } else {
+      HStack {
+        TextField(tr("Review · YYYY-MM-DD", "复查 · YYYY-MM-DD"), text:$review)
+        TextField(tr("Expires · YYYY-MM-DD", "到期 · YYYY-MM-DD"), text:$expires)
+        Text("\(text.utf8.count)/512").font(.caption).accessibilityLabel(tr("UTF-8 bytes", "UTF-8 字节"))
+      }
+      if editing == nil || editing?.pending == true {
         Picker(tr("Correction", "更正"), selection:$replace) {
           Text(tr("Keep both", "同时保留")).tag("")
           ForEach((book?.rows ?? []).filter { !$0.pending }) { old in
@@ -300,9 +321,16 @@ struct MemoryView: View {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = "Approved.txt"
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    let lines = shown.filter { $0.state == "active" && $0.source != "inferred" && $0.category != "inference" }.map { $0.text }
-    do { try lines.joined(separator:"\n").write(to:url, atomically:true, encoding:.utf8) }
-    catch { notice = tr("Export failed", "导出失败") }
+    let expected = book?.rev
+    Task {
+      guard let data = await send(["op":"list"]),
+            let current = try? JSONDecoder().decode(CollectionReply.self, from:data),
+            current.rev == expected, book?.rev == expected else { refresh(); return }
+      let approved = Set(current.rows.filter { $0.state == "active" && $0.source != "inferred" && $0.category != "inference" }.map { $0.id })
+      let lines = shown.filter { approved.contains($0.id) }.map { $0.text }
+      do { try lines.joined(separator:"\n").write(to:url, atomically:true, encoding:.utf8) }
+      catch { notice = tr("Export failed", "导出失败") }
+    }
   }
 
   private var advanced: some View {
@@ -318,15 +346,19 @@ struct MemoryView: View {
         }.fixedSize()
         Button(tr("Done","完成")) { app.memoryVisible = false }
       }
+      if let usage = book?.usage {
+        Text(usage.summary).font(.callout.monospacedDigit())
+        Text(tr("Inactive and expired entries count toward capacity.", "归档、过时和到期记录均占用容量。")).font(.caption)
+      }
       Text(tr("Only approved memories are saved from chats. Inferences remain tentative. Deleting memory leaves chat history intact.",
               "对话中的记忆需审核后保存。推测未经确认。删除记忆不会删除对话。")).foregroundStyle(.secondary)
       HStack {
         TextField(tr("Search text or #ID", "搜索文字或编号"), text:$search)
-        Picker("", selection:$filter) {
+        Picker(tr("Filter","筛选"), selection:$filter) {
           ForEach(["all","pending","user","confirmed","inferred","due","expired","archived","outdated"]+categories, id: \.self) {
             Text(labelFor($0)).tag($0)
           }
-        }.frame(width:145)
+        }.labelsHidden().frame(width:145)
         Button(tr("Add","新建")) { edit(nil) }
         Menu {
           Button(tr("Refresh","刷新")) { refresh() }
@@ -339,9 +371,9 @@ struct MemoryView: View {
             ask("clear", tr("Delete every memory in this scope?","删除当前空间的全部记忆？"))
           }
           Button(tr("Return to legacy format","恢复旧格式")) {
-            ask("legacy",tr("Removes metadata and settings. Resolve archived or expiring entries first.","将删除元数据和设置。请先处理归档和到期条目。"))
+            ask("legacy",tr("Verify a backup first. Removes origins, categories, review dates and settings. Legacy retrieval can expose more memories. Resolve inactive and expiring records and meet the 50 entry and 4,096 byte limits.","请先验证备份。来源、类别、复查日期和设置将丢失。旧版检索可能读取更多记忆。请处理非活动和到期记录，并满足 50 条和 4,096 字节的限制。"))
           }
-        } label: { Image(systemName:"ellipsis.circle") }.fixedSize()
+        } label: { Image(systemName:"ellipsis.circle") }.accessibilityLabel(tr("Memory actions","记忆操作")).fixedSize()
       }.disabled(composing)
       List(shown) { item in row(item) }
       if composing { editor }
@@ -353,9 +385,11 @@ struct MemoryView: View {
       if let book {
         if book.enabled { advanced }
         else {
+          let scopeName = app.scope == "personal" ? tr("Personal", "个人") : tr("Work", "工作")
+          Text(scopeName).font(.headline)
           Button(tr("Enable advanced memory…", "启用高级记忆…")) {
-            ask("enable",tr("Back up first and upgrade both clients. Older versions cannot read this format. Only explicit requests are suggested initially.",
-                            "请先备份并升级两个客户端。旧版本无法读取此格式。默认只建议明确请求。"))
+            ask("enable",scopeName + " · " + tr("Verify a backup first and upgrade both clients. Older versions cannot read this format. Only explicit requests are suggested initially.",
+                            "请先验证备份并升级两个客户端。旧版本无法读取此格式。默认只建议明确请求。"))
           }
           LegacyMemory(app:app)
         }

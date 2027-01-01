@@ -21,7 +21,7 @@ Changing mode starts a new review window. The last 100 eligible turns are consid
 
 ## Storage and retrieval
 
-Original Lemma memory uses separate 0600 UTF-8 files under the account's private configuration directory. At 50 records and 4096 total text bytes per scope, a second SQLite database, FTS index and embedding cache would add migration and deletion work for a small bounded scan. Version 2 retains that bound, file names, data and stable numeric keys. Metadata includes category, original verification source, lifecycle state, pin, appointment dates, origin, opaque chat and turn identifiers where available, and timestamps. Imported dates indicate import time. Edits retain the latest wording only. The monotonically increasing file revision protects the whole collection. There is no confidence score, model-generated fact database or revision text archive.
+Original Lemma memory uses separate 0600 UTF-8 files under the account's private configuration directory. At 50 records and 4096 total text bytes per scope, a second SQLite database, FTS index and embedding cache would add migration and deletion work for a small bounded scan. Version 2 retains the file names, data and stable numeric keys and raises the limits to 500 records and 65,536 UTF-8 text bytes per scope. Metadata includes category, original verification source, lifecycle state, pin, appointment dates, origin, opaque chat and turn identifiers where available, and timestamps. Imported dates indicate import time. Edits retain the latest wording only. The monotonically increasing file revision protects the whole collection. There is no confidence score, model-generated fact database or revision text archive.
 
 A short directory lock serializes writers. The reader checks ownership, links, format, bounds and fields. Writes use an owner-only temporary file, fsync and atomic replacement. Interrupted staging can leave private .memory- files. They are never read as active memory. Suggestions are computed from SQLite in a transaction using only completed, non-superseded user questions from source-free chats. Approval rereads that source under the same history lock used for deletion. Dismissals store up to 256 normalized wording hashes, which are potentially guessable. Clear scope removes them and resets the review window. No pending text, translation, assistant message, document extract or embedding is written by the suggestion engine.
 
@@ -56,7 +56,7 @@ HOME="$sandbox" python3 -IB scripts/evaluate_memory.py --limit 20 --checkpoint "
 HOME="$sandbox" python3 -IB scripts/evaluate_memory.py --resume --checkpoint "$sandbox/results.json"
 ~~~
 
-The offline corpus reports failure indices and classes. The checkpoint contains group timing, match counts and approximate context sizes. The 50-record synthetic lookup reports mean duration including load, store bytes and index cost. No embedding or generation measurements are inferred from this. Integration cases use disposable stores and mocked generation.
+The offline corpus reports failure indices and classes. The checkpoint contains group timing, match counts and approximate context sizes. The full-capacity synthetic benchmark reports median and p95 duration over 30 trials each for reads, lookup including load, and atomic rewrites. No embedding or generation measurements are inferred from this. Integration cases use disposable stores and mocked generation.
 
 With Playwright and Chromium already available run the signed client simulator.
 
@@ -71,3 +71,13 @@ In a disposable signed-in Mac account and paired Safari, verify both languages, 
 Verification travels in the legacy source field. Origin records provenance. An Inference category always restricts verification to inferred, including during import and on reading conflicting older files. The next successful write persists the conservative interpretation. Changing category, correcting text or replacing a tentative item preserves that restriction. Only **Confirm as fact** promotes it and moves an Inference category to Knowledge. Ordinary prompts and approved exports exclude tentative records. Use the separate inferred source to retrieve them.
 
 Run both corrected clients together. Older advanced builds can ignore the category restriction on historical files. Close stale sessions, verify a backup and review affected items locally before restoring any remote grants. Previously exported copies and text already delivered to a client cannot be recalled.
+
+### Capacity and downgrade checks
+
+Archived, outdated and expired records occupy space. Replacement removes the old record. Suggestions do not consume a slot. Editing and replacing at capacity check the final result. The Mac displays the authoritative totals. Browser counts include visible active records only. Verify a staged backup with the coordinated recovery kit before activation. Update **both** clients first, including any older 0.10 previews. Older readers can reject larger files. Conversion to legacy requires resolving all inactive and expiring records, meeting both legacy limits and fitting the old 32 KiB file. No automatic trimming occurs.
+
+A Linux sizing experiment changed only validation ceilings in a disposable reader. Across 30 trials each at 50/4,096 and 500/65,536, median read was 0.83 and 14.19 ms, loaded match 1.63 and 24.99 ms, locked rewrite 9.22 and 43.2 ms. The larger scan still supplies at most three records and 1,024 text bytes. Retain JSON and remeasure with the offline harness on the Studio. Run the independent boundary and privacy suites with a temporary home.
+
+```zsh
+HOME="$(mktemp -d)" python3 -Bm unittest -v test_memory_privacy test_memory_capacity
+```

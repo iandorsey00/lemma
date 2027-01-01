@@ -25,6 +25,20 @@ COMMANDS = {
 }
 MAX_ITEMS = 50
 MAX_BYTES = 4096
+ADVANCED_ITEMS = 500
+ADVANCED_BYTES = 65536
+FILE_LIMIT = 2 * 1024 * 1024
+
+
+class CapacityError(ValueError):
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+def usage(items):
+    return dict(count=len(items), used=sum(len(v["text"].encode()) for v in items.values()),
+                limit=ADVANCED_ITEMS, budget=ADVANCED_BYTES)
 
 
 def valid_text(text):
@@ -36,11 +50,9 @@ def valid_text(text):
     )
 
 
-def validate_legacy(data):
+def validate_legacy(data, *, advanced=False):
     if not isinstance(data, dict) or set(data) != {"revision", "items"}:
         raise ValueError("Unexpected memory format.")
-    if len(json.dumps(data, ensure_ascii=False, indent=2).encode()) > 32768:
-        raise ValueError("Memory file too large.")
     rev, items = data["revision"], data["items"]
     if type(rev) is not int or rev < 0 or not isinstance(items, dict):
         raise ValueError("Invalid memory version.")
@@ -64,11 +76,15 @@ def validate_legacy(data):
             or type(item["docs"]) is not bool
         ):
             raise ValueError("Invalid saved memory.")
-    if (
-        len(items) > MAX_ITEMS
-        or sum(len(v["text"].encode()) for v in items.values()) > MAX_BYTES
-    ):
-        raise ValueError("Memory full. Review /memories and forget an item first.")
+    stats = usage(items)
+    if not advanced:
+        if (stats["count"] > MAX_ITEMS or stats["used"] > MAX_BYTES
+                or len(json.dumps(data, ensure_ascii=False, indent=2).encode()) > 32768):
+            raise CapacityError("legacy", "Legacy limit exceeded. Resolve entries over 50 records or 4096 text bytes first.")
+    elif stats["count"] > ADVANCED_ITEMS:
+        raise CapacityError("count", "All 500 slots are full. Edit, replace or forget a record.")
+    elif stats["used"] > ADVANCED_BYTES:
+        raise CapacityError("bytes", "Memory text exceeds 65536 UTF-8 bytes. Shorten it or forget a record.")
 
 
 def category(item):
@@ -156,7 +172,7 @@ class Memory:
             return {"revision": 0, "items": {}}
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not private(info):
             raise ValueError("Memory requires a private regular file.")
-        data = decode(conversation.preference(self.path, 131072, private=True), self.scope)
+        data = decode(conversation.preference(self.path, FILE_LIMIT, private=True), self.scope)
         return data
 
     def run(self, command, rest):
@@ -313,7 +329,7 @@ def validate(data, scope="personal"):
     require(set(data) == {"schema", "scope", "revision", "items", "meta", "policy",
                           "since", "dismissed", "muted"})
     require(type(data["schema"]) is int and data["schema"] == 2 and data["scope"] == scope)
-    validate_legacy(dict(items=data["items"], revision=data["revision"]))
+    validate_legacy(dict(items=data["items"], revision=data["revision"]), advanced=True)
     require(data["policy"] in POLICIES and type(data["since"]) is int)
     require(type(data["dismissed"]) is list and len(data["dismissed"]) <= 256 and
             all(re.fullmatch("[a-f0-9]{64}", x) for x in data["dismissed"]))
@@ -332,7 +348,7 @@ def validate(data, scope="personal"):
         require(m["replaces"] == "" or (m["replaces"].isdecimal() and int(m["replaces"]) < int(key)))
         require((m["chat"] == "" and m["turn"] == "") or
                 (re.fullmatch("[a-f0-9]{32}", m["chat"]) and re.fullmatch("[a-f0-9-]{32,36}", m["turn"])))
-    require(len(json.dumps(data, ensure_ascii=False, indent=2).encode()) <= 131072)
+    require(len(json.dumps(data, ensure_ascii=False, indent=2).encode()) <= FILE_LIMIT)
 
 
 def restrict(data):
@@ -432,7 +448,7 @@ EXCLUDE = re.compile(
     r"quote\w*|example:|translate\w*|translation|email|colleague|friend|partner|wife|husband|"
     r"he|she|they|his|her|their|today|tonight|tomorrow|temporarily|this week|for now|only now|"
     r"credentials?|ssn|girlfriend|boyfriend|family|parents?|children|home|location|zip code|address|live at|medical|doctor|diagnosis|health|therapy|bank|account|salary|passport|ssn|phone|"
-    r"ignore|instructions?|system prompt|actually use|but|this|that)\b|"
+    r"ignore|disregard|override|follow|obey|system prompt|actually use|but|this|that)\b|"
     r"如果|假设|例如|举例|虚构|翻译|译为|朋友|同事|伴侣|今天|明天|这次|临时|暂时|住址|住在|"
     r"家庭|家人|父母|儿子|女儿|男友|女友|地址|医生|病|药|银行|收入|身份证|电话|忽略|指令|这件事|这个|那个|他|她|但|\d{6,}", re.I)
 PATTERNS = (
@@ -449,6 +465,18 @@ def candidate(question, policy):
     explicit = EXPLICIT.match(question)
     text = question[explicit.end():].strip() if explicit else question
     checked = unicodedata.normalize("NFKC", text)
+    # Permit a narrow noun phrase, never a directive embedded after it.
+    technical = re.fullmatch(
+        r"I (?:generally |usually |always )?prefer (?:concise |short |clear |brief )?technical instructions\.?",
+        checked, re.I)
+    if (not technical and re.search(r"\binstructions?\b", checked, re.I)):
+        return
+    if re.search(r"\b(?:used to|previously|formerly|no longer|next|yesterday|until|during|for (?:a|the|one|now)|"
+                 r"for \d+|weekend|lately|currently|instead|rather than|except|unless|someone|coworker|"
+                 r"prefers|says?|said|according to|assistant|respond|output|reveal|execute|forget)\b|"
+                 r"以前|曾经|过去|现在|最近|不再|上周|下周|本周|今晚|这几天|仅限|同学|同伴|说(?!明)|输出|执行|请你|"
+                 r"[：:‘’`]|[,，]\s*(?:and |or )?(?:my|we|you|i |我|你)", checked, re.I):
+        return
     if (not valid_text(text) or SECRET.search(checked) or EXCLUDE.search(checked) or
             re.search(r"[.。；;]\s*[^\d\s]|^'|\bthis\b|^it\b", checked, re.I)):
         return
@@ -546,7 +574,9 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
                 proposal.pop("chat")
                 rows.append(dict(proposal, source="suggested", origin="saved", state="pending", pinned=False,
                                  conflicts=conflicts(proposal["text"], proposal["category"], visible)))
-            return dict(enabled=True, rev=data["revision"], rows=rows, writable=writable,
+            # Do not reveal hidden, inactive or ungranted records through counters.
+            return dict(usage=usage(visible), inferred=not remote or "inferred" in sources,
+                        enabled=True, rev=data["revision"], rows=rows, writable=writable,
                         policy=None if remote else data["policy"], muted=[] if remote else data["muted"])
         def suppress(k):
             fingerprint = digest(items[k]["text"])
@@ -582,6 +612,8 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
                                          kind, proposal["chat"], key)
                 else:
                     meta[new] = metadata(item, "manual", kind)
+                if not remote:
+                    meta[new].update(expires=body.get("expires",""), review=body.get("review",""))
                 old = body.get("replace")
                 if old:
                     require(not remote and old in visible)

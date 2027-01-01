@@ -642,6 +642,8 @@ if __name__ == "__main__":
         else:
             reply = Store(ROOT, scope).request(body)
         print(json.dumps(reply, ensure_ascii=False))
+    except memory.CapacityError as error:
+        print(json.dumps(dict(error=error.reason)))
     except RuntimeError:
         print('{"error":"schema"}')
     except Exception:

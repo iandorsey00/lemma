@@ -176,10 +176,13 @@ def run(browser, locale, root):
             page.reload()
             page.click("#memoryButton")
             page.get_by_text("编辑并记住" if china else "Edit & remember",exact=True).click()
+            page.fill("#memoryEdit textarea","我偏好拿铁。" if china else "I prefer lattes.")
+            page.click("#memoryEdit button[type=submit]")
             page.get_by_text("忘记" if china else "Forget",exact=True).wait_for()
             assert len(history.memory.Memory("personal").load()["items"]) == 1
             assert page.evaluate("el('memoryPanel').scrollWidth<=el('memoryPanel').clientWidth")
             page.get_by_text("忘记" if china else "Forget",exact=True).click()
+            page.click("#memoryEdit button[type=submit]")
             page.get_by_text("暂无记录" if china else "Nothing to review",exact=True).wait_for()
             assert not history.memory.Memory("personal").load()["items"]
             page.click("#memoryClose")

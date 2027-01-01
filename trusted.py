@@ -188,6 +188,7 @@ class Trusted:
 
     def memory_review(self, generation, data):
         from history import review_memory
+        from memory import CapacityError
         if type(data) is not dict:
             raise Rejected()
         with self.registry.locked() as state:
@@ -210,6 +211,8 @@ class Trusted:
                                    "write" in permissions, guard, "read" in history)
             with guard():
                 return dict(result, grant=revision)
+        except CapacityError as exc:
+            raise Rejected(413 if exc.reason == "bytes" else 422) from None
         except (ValueError, TypeError, KeyError, RuntimeError, OSError):
             raise Rejected(409) from None
 
