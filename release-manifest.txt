@@ -1,0 +1,10 @@
+{
+  "version": "v0.11.0-rc.1",
+  "components": [
+    "web",
+    "worker"
+  ],
+  "schema": 1,
+  "en": "Personal chat, saved history, memory review, independent browser permissions and desktop keyboard controls. Update the Mac controller and refresh recovery locally before enabling additional update devices.",
+  "zh": "个人聊天、已保存的对话、记忆审核、独立浏览器权限和桌面快捷键。为其他设备开启更新前，请先在 Mac 上更新控制端并刷新恢复服务。"
+}

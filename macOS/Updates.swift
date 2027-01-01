@@ -18,7 +18,7 @@ final class Updates: ObservableObject {
     webStatus = tr("Checking web release…", "正在检查网页版本…")
     Task {
       defer { checking = false }
-      let result = await run(tag.map { ["install",$0] } ?? ["check"], script:"web_release.py")
+      let result = await Self.run(tag.map { ["install",$0] } ?? ["check"], script:"web_release.py")
       guard let result else {
         webStatus = tr("Web update failed. Check GitHub, signing key and build tools.", "网页更新失败，请检查网络、签名和构建工具。")
         return
@@ -51,7 +51,7 @@ final class Updates: ObservableObject {
     status = tr("Checking GitHub…", "正在检查 GitHub…")
     Task {
       defer { checking = false }
-      guard let tag = await run(["check"]), tag.hasPrefix("v") else {
+      guard let tag = await Self.run(["check"]), tag.hasPrefix("v") else {
         status = tr("Couldn’t check GitHub. Try again later.", "无法连接 GitHub，请稍后重试。")
         return
       }
@@ -65,7 +65,7 @@ final class Updates: ObservableObject {
     installing = true
     status = tr("Verifying, building and testing \(tag)… Keep Lemma open.", "正在验证、构建并测试 \(tag)… 请保持 Lemma 打开。")
     Task {
-      guard await run(["install",tag]) != nil else {
+      guard await Self.run(["install",tag]) != nil else {
         status = tr("Install failed. Check the release signature, network and Xcode tools.", "安装失败。请检查版本签名、网络和 Xcode 工具。")
         installing = false
         return
@@ -78,7 +78,7 @@ final class Updates: ObservableObject {
     }
   }
 
-  private func run(_ arguments: [String], script: String = "updater.py") async -> String? {
+  static func run(_ arguments: [String], script: String = "updater.py", input: Data? = nil) async -> String? {
     guard let resources = Bundle.main.resourceURL else { return nil }
     return await Task.detached {
       do {
@@ -88,7 +88,13 @@ final class Updates: ObservableObject {
         proc.arguments = ["-IB", resources.appendingPathComponent(script).path] + arguments
         proc.standardOutput = pipe
         proc.standardError = FileHandle.nullDevice
+        let stdin = Pipe()
+        if input != nil { proc.standardInput = stdin }
         try proc.run()
+        if let input {
+          try stdin.fileHandleForWriting.write(contentsOf: input)
+          try stdin.fileHandleForWriting.close()
+        }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
         guard proc.terminationStatus == 0 else { return nil }
