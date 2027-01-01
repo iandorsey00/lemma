@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; child-src blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Key storage check · 密钥存储检查</title>
 <style>
 :root{color-scheme:light dark;font:17px/1.5 system-ui}
@@ -112,9 +112,9 @@ function start(mode){
     const script='('+probe.toString()+')('+JSON.stringify(mode)+',s=>postMessage(s))';
     url=URL.createObjectURL(new Blob([script],{type:'text/javascript'}));
     worker=new Worker(url);
-    worker.onerror=e=>{e.preventDefault();report('fail')};
+    worker.onerror=e=>{e.preventDefault();report('worker-error');report('fail')};
     worker.onmessage=e=>report(e.data);
-  }catch{report('fail')}
+  }catch{report('worker-start');report('fail')}
 }
 for(const button of document.querySelectorAll('button'))button.onclick=()=>start(button.id);
 </script>

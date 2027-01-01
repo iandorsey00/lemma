@@ -29,7 +29,10 @@ def dispatch(route, origin, locale="", *, assets=PUBLIC, read=None):
         else:
             route.fulfill(status=404, body="")
             return None
-        route.fulfill(body=body, content_type=mime, headers={"Cache-Control": "no-store"})
+        headers = {"Cache-Control": "no-store"}
+        if path == "/pairing.js":
+            headers["Content-Security-Policy"] = "default-src 'none'; connect-src 'none'"
+        route.fulfill(body=body, content_type=mime, headers=headers)
         return None
     if request.method != "POST" or path in PUBLIC or path in ("/", "/app.js", "/style.css"):
         route.fulfill(status=404, body="")

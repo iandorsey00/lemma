@@ -74,7 +74,8 @@ def failure(browser, script, stage, locale="", stuck=False):
         code = f.db.invite()
         before = f.db.path.read_bytes()
         page = f.page(browser, locale)
-        attempt(page, code)
+        if stage!='open':
+            attempt(page, code)
         if stuck:
             # Synchronous stall is inside a worker. The page can still paint.
             assert page.evaluate("new Promise(r=>requestAnimationFrame(()=>r(true)))")
@@ -197,6 +198,7 @@ if __name__=='__main__':
         failure(browser, "IDBObjectStore.prototype.put=function(){const tx=this.transaction;queueMicrotask(()=>tx.abort())}",'commit','zh-Hans')
         failure(browser, "IDBObjectStore.prototype.put=()=>{for(;;){}}",'write-timeout',stuck=True)
         failure(browser, "IDBObjectStore.prototype.put=()=>{}",'verify','zh-Hans')
+        failure(browser, "indexedDB.open=()=>{throw Error('fixture-detail')}",'open')
         recovery(browser)
         interrupted(browser)
         for slot in ('browser','pending'):

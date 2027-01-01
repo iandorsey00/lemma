@@ -5,6 +5,10 @@ on:
     paths:
       - scripts/pairing-probe.html
       - scripts/probe_storage.py
+      - scripts/check_pairing.py
+      - scripts/browser_fixture.py
+      - pairing_worker.py
+      - trusted_phone/**
       - .github/workflows/webkit-storage.yml
 permissions:
   contents: read

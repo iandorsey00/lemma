@@ -24,7 +24,14 @@ def probe(engine, settings, profile, persistent, execution, record):
     def page_for(context):
         page = context.new_page()
         page.set_default_timeout(16000)
-        page.route('**/*', lambda r: r.fulfill(path=HTML) if r.request.url == ORIGIN else r.abort())
+        def offline(route):
+            if route.request.url == ORIGIN:
+                return route.fulfill(path=HTML)
+            # WebKit may route the probe's in-process Blob worker as a load.
+            if route.request.url.startswith("blob:"+ORIGIN):
+                return route.continue_()
+            route.abort()
+        page.route('**/*', offline)
         page.goto(ORIGIN)
         return page
 
@@ -32,14 +39,14 @@ def probe(engine, settings, profile, persistent, execution, record):
         print('Checking', mode, flush=True)
         page.select_option('#execution', execution)
         page.click('#'+mode)
-        previous = ''
+        seen = 0
         for _ in range(150):
             steps = page.inner_text('#steps').splitlines()
-            if steps and steps[-1] != previous:
-                previous = steps[-1]
-                print(previous, flush=True)
-            if previous in ('fail','pass','timeout','empty'):
-                return previous == 'pass'
+            for step in steps[seen:]:
+                print(step, flush=True)
+            seen = len(steps)
+            if steps and steps[-1] in ('fail','pass','timeout','empty'):
+                return steps[-1] == 'pass'
             page.wait_for_timeout(100)
         return False
 

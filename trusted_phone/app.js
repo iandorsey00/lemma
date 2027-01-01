@@ -29,6 +29,8 @@ function keyAgent(){
   worker.onmessage=({data})=>{
     const task=requests.get(data.id);
     if(!task)return;
+    // A delayed timer may run after a late result if WebKit paused the page.
+    if(performance.now()>=task.deadline)return close('timeout');
     if(data.phase){
       if(['open','read','write','commit','delete','verify','support','lock','changed','generate','sign'].includes(data.phase))
         task.stage=data.phase;
@@ -44,7 +46,7 @@ function keyAgent(){
       if(closed)return reject(new KeyFailure('worker'));
       const id=++serial;
       const timer=setTimeout(()=>close('timeout'),10000);
-      requests.set(id,{resolve,reject,timer,stage:'worker'});
+      requests.set(id,{resolve,reject,timer,deadline:performance.now()+10000,stage:'worker'});
       try{worker.postMessage({op,id,...fields})}catch{close()}
     });
   }
