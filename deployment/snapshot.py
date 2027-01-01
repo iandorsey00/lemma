@@ -13,11 +13,11 @@ import stat
 import sys
 
 if __package__:
-    from . import history_schema
+    from . import history_schema, memory_format
 else:
     # The owner wizard invokes this reviewed script in isolated Python mode.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import history_schema
+    import history_schema, memory_format
 
 REMOTE = Path("Library/Application Support/Lemma/Remote")
 CONFIG = Path(".config/local-intelligence")
@@ -219,7 +219,23 @@ def write_copy(operation, scope, root, out):
         info = path.lstat()
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid())
         require(path.suffix.lower() not in (".pem", ".key", ".p8", ".p12", ".pfx"))
+        is_memory = item in (CONFIG/"memory-personal.json", CONFIG/"memory-work.json")
+        if is_memory:
+            private_history(path)
+            require(info.st_size <= memory_format.FILE_LIMIT)
         data = path.read_bytes()
+        output = data
+        if is_memory:
+            text = data.decode("utf-8-sig")
+            scope_name = item.stem.removeprefix("memory-")
+            safe = memory_format.decode(text, scope_name)
+            # Check old archive digests against ORIGINAL bytes. Publish a
+            # conservative classification only in the new, private copy.
+            if safe != json.loads(text):
+                memory_format.validate(safe, scope_name)
+                output = json.dumps(safe, ensure_ascii=False, indent=2).encode()
+                if expected is None:
+                    data = output
         require(not re.search(rb"-----BEGIN [^-\r\n]*PRIVATE KEY-----", data))
         if scope == "signer" and item.name == "authority.json":
             require(set(json.loads(data)) == {"origin", "login", "appId", "installationId",
@@ -231,11 +247,11 @@ def write_copy(operation, scope, root, out):
         dest = out/item
         dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with dest.open("xb") as f:
-            f.write(data)
+            f.write(output)
             f.flush()
             os.fsync(f.fileno())
         dest.chmod(0o700 if record[1] else 0o600)
-        require(hashlib.sha256(dest.read_bytes()).hexdigest() == record[0])
+        require(dest.read_bytes() == output)
     if operation == "restore":
         require(inventory == expected)
         if scope == "signer":
