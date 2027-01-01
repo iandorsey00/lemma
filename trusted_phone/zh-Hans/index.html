@@ -3,29 +3,137 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="apple-touch-icon" href="/touch.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lemma">
+<meta name="theme-color" content="#fafaf7" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#121918" media="(prefers-color-scheme:dark)">
 <title>私人聊天</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
 <img id="wall" alt="" hidden>
-<header><img id="logo" alt="" hidden><strong id="name">私人聊天</strong><button id="end" hidden>取消配对</button></header>
+<header>
+<button class="icon" id="historyButton" hidden aria-label="已保存的对话"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h13M3 18h18"/></svg></button>
+<img id="logo" alt="" hidden>
+<strong id="name">私人聊天</strong>
+<button class="icon" id="newChat" hidden aria-label="新对话"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M9 15l1-4L19 2l3 3-9 9z"/></svg></button>
+<button class="icon" id="settingsButton" hidden aria-label="设置"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg></button>
+</header>
+<section id="titleBar" hidden></section>
 <main>
 <section id="pairing" hidden>
 <h1>与 Mac 配对</h1>
-<p>请使用 Safari 普通浏览窗口，输入 Mac 终端显示的 10 位配对码。配对最长有效期为 180 天，可随时取消。</p>
+<p>请输入 Mac 远程访问面板显示的 10 位配对码。配对最长有效期为 180 天，可随时取消。</p>
+<p class="caution">Safari 和主屏幕应用可能有独立存储。请分别配对和授权，不会替换其他设备。</p>
 <form id="pair"><label for="code">一次性配对码</label>
 <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="10" pattern="[0-9]{10}" required>
 <button>连接</button></form>
-<p>仅限个人聊天。每个问题独立回答，无法访问已保存的记忆、文件或工作空间。</p>
+<p>仅限个人聊天。每个问题独立回答，个人资料需在 Mac 上授权，无法访问工作空间。</p>
+</section>
+<section id="welcome" hidden>
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/></svg>
+<h1>想聊点什么？</h1>
+<p id="hint"></p>
 </section>
 <section id="log" hidden aria-label="对话" aria-live="polite"></section>
 </main>
 <footer><div id="status" role="status">正在验证浏览器…</div>
-<form id="chat" hidden>
-<textarea id="question" rows="2" aria-label="问题" placeholder="想聊点什么？" maxlength="1000" required></textarea>
-<button>发送</button></form>
-<nav id="tools" hidden><button id="clear">删除对话</button><button id="update">检查更新</button></nav>
-<small id="note">Lemma · 私密连接</small>
+
+<section id="composer" hidden><form id="chat" hidden>
+<textarea id="question" rows="1" autocomplete="off" aria-label="问题" placeholder="想聊点什么？" maxlength="1000" required></textarea>
+<button aria-label="发送" class="icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button></form>
+<div class="options"><details id="models" hidden><summary>模型 · <span id="chosen"></span></summary>
+<select id="preference" aria-label="模型"><option value="quality">高质量</option><option value="fast">快速</option><option value="automatic">自动</option></select>
+<button id="saveDefault" class="quiet">设为新对话默认值</button>
+<small>高质量适合精确任务和翻译。快速适合简短问题。自动模式根据任务和本地模型选择。</small></details>
+<label id="source" hidden>本次提问 <select id="mode"></select></label>
+<button id="stop" hidden>停止</button></div>
+</section>
+
+
 </footer>
+<dialog id="settings" aria-labelledby="settingsTitle">
+<div class="top"><h2 id="settingsTitle">设置</h2><button id="closeSettings" aria-label="关闭">×</button></div>
+<h3>外观</h3>
+<label>主题<select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+<label>文字大小<select id="size"><option value="normal">标准</option><option value="large">大</option><option value="largest">特大</option></select></label>
+<label>强调色<select id="accent"><option value="jade">翡翠绿</option><option value="indigo">靛蓝</option><option value="berry">莓红</option></select></label>
+<label id="wallOption" hidden>显示壁纸<input type="checkbox" id="wallpaper" checked></label>
+<h3>此 Mac 上的设置</h3>
+<nav id="tools" hidden><button id="clear">删除对话</button><button id="memoryButton" hidden>记忆</button><button id="update">软件更新</button></nav>
+<button id="modelSettings" class="quiet">模型偏好</button>
+<h3>连接与隐私</h3>
+<small id="note">Lemma · 私密连接</small>
+<p id="device"></p>
+<button id="end" hidden>取消配对</button>
+<p class="keys">快捷键 · ⌘ / Ctrl + K 搜索已授权对话，⌘ / Ctrl + 逗号打开设置，Option + / 输入，⌘ / Ctrl + 回车发送，Esc 停止生成。</p>
+<details id="licensing"><summary>MIT 许可与第三方声明</summary><pre>MIT License
+
+Copyright (c) 2026-2027 Ian Dorsey
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+# Lemma · Distribution notices
+
+The MIT license covers owner-controlled generic code, plugin infrastructure, examples and documentation. It grants no trademark rights or permission to imply official endorsement through Lemma branding. Private configurations, documents, artwork, credentials, conversations and memories are outside this distribution.
+
+The reviewed distribution uses local application source and system APIs. No vendored third-party library, downloadable font, model weight or external web asset was identified in the candidate. Preserve all upstream notices if adding redistributed components.
+
+- Python and its standard library run from a separately installed interpreter. SQLite is supplied by that installation. SwiftUI, Foundation, AppKit, WebKit, PDF and graphics facilities, CryptoKit, system symbols and fonts where used are supplied by the platform. Apple's developer and platform terms apply. Inspect the actual signed bundle for runtime libraries before any binary distribution.
+- Ollama is a separate inference service. AI models and embeddings, including Qwen variants, retain their own licenses and usage terms. Check the specific model card and redistribution terms for each version. No model files or model licenses are conveyed by Lemma's MIT grant.
+- Tailscale, Git, OpenSSH and Poppler's optional pdftotext utility are external tools. Poppler has GPL obligations if redistributed. No copy of those executables is included. Review their respective licenses before bundling them.
+- Xcode, Swift tools, Node.js, Playwright, test browsers and GitHub Actions are development or build dependencies. Their own licenses and service terms apply. No third-party browser runtime or JavaScript library is bundled.
+- The native mark is drawn by the project's icon script. The generic touch mark and interface drawings are local project assets. The interface uses system fonts. Example screenshots use synthetic content. No private artwork is needed.
+
+This inventory applies to the reviewed source distribution. Check any downstream packager, optional dependency or contributed asset separately.
+</pre></details>
+<p><a href="https://github.com/iandorsey00/lemma" target="_blank" rel="noreferrer noopener">Lemma ↗ GitHub</a></p>
+</dialog>
+<dialog id="drawer" aria-labelledby="drawerName">
+  <section class="top"><h2 id="drawerName">已保存的对话</h2><button id="closeDrawer" aria-label="关闭">×</button></section>
+  <nav class="shortcuts">
+<button id="newTemp" class="quiet">新建临时对话</button>
+<button id="navMemory" class="quiet" hidden>记忆</button>
+<button id="navSettings" class="quiet">设置</button>
+</nav>
+<section id="createRow"><select id="newSource" aria-label="本次对话的资料来源"></select><button id="newSaved">新建已保存的对话</button></section>
+  <p>保存在此 Mac 上。所有消息均关联所选资料。资料内容或权限变更可能隐藏整段对话。</p>
+  <input type="search" id="find" maxlength="128" placeholder="搜索标题和消息" aria-label="搜索">
+  <label><input type="checkbox" id="archived"> 已归档</label>
+  <section id="matches"></section>
+  <button id="deleteAll" class="quiet">删除全部个人对话</button>
+</dialog>
+<dialog id="memoryPanel" aria-labelledby="memoryTitle">
+<div class="top"><h2 id="memoryTitle">个人记忆</h2>
+<button id="memoryClose" aria-label="关闭">×</button></div>
+<p id="memoryStatus" role="status"></p><input type="search" autocomplete="off" id="memorySearch" aria-label="查找记忆" placeholder="搜索可见记忆"><section id="memoryRows"></section>
+</dialog>
+<dialog id="software" aria-labelledby="softwareTitle">
+  <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate" aria-label="关闭">×</button></div>
+  <div id="progress" role="status"></div>
+  <dl id="versions"></dl>
+  <label id="channelLabel" for="channel"></label>
+  <select id="channel"></select>
+  <section id="review" hidden><h3 id="releaseName"></h3><p id="changes"></p><p id="compat"></p></section>
+  <div id="actions"></div>
+</dialog>
 </body></html>

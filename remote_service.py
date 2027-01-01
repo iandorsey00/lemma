@@ -1,4 +1,5 @@
 """User LaunchAgent and local-only pairing controls for Lemma."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from remote_chat import Server, server_identity, assistant, local_chat
-from trusted import Registry, Trusted, TrustedHandler
+from trusted import Registry, Trusted, TrustedHandler, active_devices
 
 HOME = Path.home()
 DATA = HOME / "Library/Application Support/Lemma/Remote"
@@ -22,6 +23,29 @@ DOMAIN = "gui/" + str(os.getuid())
 JOB = DOMAIN + "/" + LABEL
 DB = Registry(DATA)
 FLAG = DATA / "ready"
+
+
+
+def home_assets():
+    # Bundle the public, generic 180px mark in a worker module. Historical
+    # signed packagers have a fixed asset list. Never serve private icons here.
+    icon = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAMAAAAKE/YAAAAAGFBMVEUVWE1JhXiQrqSUx7j19etqoZNFe2+x6dae"
+        "6b27AAACLUlEQVR42u3b0XLCIBRFUQmB+/9/3HHq1BgTlHA5hrr3u+2SQYOQXC5ERERERERERERERETOhaD9d1Oc"
+        "36zwV1ISkrO9Ky6jY9SZUwW5iDY7qbmAzmZZZM515gI6makmdc18LqPNVPOjdqD30eGK1syPyhldQMcrWvP98fb3"
+        "8yt0NpMNda15Fx1/0ZKh9kIHu6W4lHuh7S/FUL96A++9NN7Rwmt5GzrZIuWyqQH9YBarj6JXZq36GDpHeyqqVk4H"
+        "0ck2kw32AXSKtlMUsavRyYpJ2FXosD/Iy+HufoH8/+hrZbdmVh/4IIb9D6JoE+RbvvKubV1cVOSvuoxfxlwwjbk0"
+        "HfNHwJg/t+4TRDs52tDSLQQ39G0PQXsY0IpWbov5ocNHBroRLdzqdUQLN9X90MLjCz+08qDID608knNDSw8/vdDi"
+        "Y2Yf9EcCDRr0CQINGvQJAg0a9AkCDRr0CXJDK9+zFzqMiJ7ur+6/UeaFXtwo3H+jzAs9D4he3t08jYJOI6KX9773"
+        "30f1QT/c+z4K+uHe9/7nGT5oGxCd297yZ9A2IDq3veXPoB8HWnBG54BePTYzBHr9fJLgYLEdvX4QrP9VvB09zeOh"
+        "n8yCq3greuMxsLOjw9aDjYJz5wZ03n7aTnD/x2F0nuZ5IHQOaSo88NrfXP/E3MuGgY6O7rX0AL2u13qpK7rX0gP0"
+        "ul5LD9Dreq2XuqJ7LT1Ar+tkJiIiIiIiIiIiIiIiIiIiuvwAGXpJXiys9M8AAAAASUVORK5CYII="
+    )
+    manifest = dict(id="/", name="Lemma", short_name="Lemma", start_url="/", scope="/",
+                    display="standalone", theme_color="#15584d", background_color="#fafaf7",
+                    icons=[dict(src="/touch.png", sizes="180x180", type="image/png")])
+    return {"/app.webmanifest": (json.dumps(manifest).encode(), "application/manifest+json"),
+            "/touch.png": (icon, "image/png")}
 
 
 def query(ts, *args):
@@ -64,6 +88,7 @@ def preflight(ts=None):
 
 
 def run():
+    started = time.time()
     FLAG.unlink(missing_ok=True)
     with DB.locked() as state:
         config = state["binding"]
@@ -78,6 +103,7 @@ def run():
     with Server(session, TrustedHandler, "trusted_phone") as server:
         if assistant("personal").language == "zh-Hans":
             server.assets["/"] = ((ROOT/"trusted_phone/zh-Hans/index.html").read_bytes(), "text/html")
+        server.assets.update(home_assets())
         server.timeout = 0.5
         for sig in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP):
             signal.signal(sig, lambda *_: session.ended.set())
@@ -97,6 +123,13 @@ def run():
                                                   session.origin.rsplit(":",1)[0]+":8443")
                             or info["Self"]["ID"] != config["node"]):
                         break
+                    # Confirm the running process and the actual Serve proxy destination.
+                    serve = query(config["ts"], "serve", "status") or {}
+                    targets = [entry.get("Handlers", {}).get("/", {}).get("Proxy", "").rstrip("/")
+                               for entry in (serve.get("Web") or {}).values()]
+                    if f"http://127.0.0.1:{server.server_port}" in targets:
+                        web_release.write(DATA / "health", dict(version=original, started=started,
+                                          time=time.time(), pid=os.getpid()))
                     FLAG.write_text(str(os.getpid()))
                     check_at = time.monotonic()+20
                 server.handle_request()
@@ -155,13 +188,83 @@ def install():
     sys.exit("Agent installed but not ready. Check Tailscale and macOS Login Items, then run status.")
 
 
+def recovery_agent():
+    label = LABEL + ".recovery"
+    target = DATA / "Recovery"
+    plist_path = PLIST.with_name(label + ".plist")
+    if not plist_path.exists():
+        if ROOT != DATA / "app":
+            raise ValueError("Use the installed service")
+        (DATA / "jobs").mkdir(mode=0o700, exist_ok=True)
+        (target / "scripts").mkdir(mode=0o700, parents=True, exist_ok=True)
+        for relative in ("web_release.py", "scripts/updater.py"):
+            shutil.copyfile(ROOT / relative, target / relative)
+        agent = plist()
+        agent.pop("KeepAlive")
+        agent.pop("RunAtLoad")
+        agent.update(Label=label, QueueDirectories=[str(DATA / "jobs")],
+                     ProgramArguments=[sys.executable, "-IB", str(target / "web_release.py"), "supervise"])
+        with plist_path.open("xb") as out:
+            plistlib.dump(agent, out)
+    try:
+        ctl("print", DOMAIN + "/" + label)
+    except subprocess.CalledProcessError:
+        ctl("bootstrap", DOMAIN, str(plist_path))
+
+
+def refresh_recovery():
+    """Explicit local upgrade only. Keep the existing agent and pinned updater."""
+    import tempfile
+    import web_release
+    target = DATA/"Recovery/web_release.py"
+    if ROOT != DATA/"app" or not target.is_file() or target.is_symlink():
+        raise ValueError("Expected installed worker and recovery supervisor")
+    with web_release.lock(DATA/".update-lock"):
+        if (web_release.JOB.exists() or (DATA/"interrupted-job").exists()
+                or (target.parent/"scripts/updater.py").read_bytes() != (ROOT/"scripts/updater.py").read_bytes()):
+            raise ValueError("Check pending updates and compatibility")
+        with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as staged:
+            staged.write((ROOT/"web_release.py").read_bytes())
+            staged.flush()
+            os.fsync(staged.fileno())
+        os.replace(staged.name,target)
+
+
+def only_device(state):
+    active = active_devices(state)
+    if len(active) != 1:
+        raise ValueError("Select a device in Remote access on the Mac")
+    return active[0]
+
+
+def update_permission(limit):
+    with DB.locked() as state:
+        generation = only_device(state)["generation"]
+    if limit != "off":
+        recovery_agent()
+    with DB.locked(True) as state:
+        device = only_device(state)
+        if device["generation"] != generation or device["until"] <= time.time():
+            raise ValueError("Pairing changed")
+        if limit == "off":
+            device.pop("updates", None)
+        else:
+            import secrets
+            device["updates"] = dict(limit=limit, channel="stable", revision=secrets.token_hex(16))
+    print("Browser software update permission:", limit)
+
+
 def main(command):
     os.umask(0o077)
+    if command=="refresh-recovery":
+        return refresh_recovery()
     if command=="self-test":
         for asset in ("index.html","zh-Hans/index.html","app.js","style.css"):
             if not (ROOT/"trusted_phone"/asset).read_bytes():
                 raise ValueError("Missing asset")
         return
+    if command in ("updates-stable", "updates-rc", "updates-dev", "updates-off"):
+        return update_permission(command.split("-")[1])
     if command=="run":
         return run()
     if command=="preflight":
@@ -177,9 +280,25 @@ def main(command):
     if command=="install":
         install()
         command="pair"
+    if command == "access":
+        from chat_contract import CAPABILITIES
+        with DB.locked() as state:
+            device = only_device(state)
+            if device.get("until", 0) <= time.time():
+                sys.exit("Pair a browser first.")
+            generation = device["generation"]
+            print("Current access:", ", ".join(device.get("access", [])) or "off")
+        print("Replace paired browser access. Enter space-separated sources or off:")
+        print(" ".join(CAPABILITIES))
+        modes = input().split()
+        if not modes or (modes != ["off"] and not set(modes) <= set(CAPABILITIES)):
+            sys.exit("Invalid sources. Access unchanged.")
+        DB.set_access(generation, [] if modes == ["off"] else modes)
+        print("Access updated. Reload Safari.")
+        return
     if command=="revoke":
         DB.revoke()
-        print("Browser access revoked. Pending codes cancelled.")
+        print("All browser access revoked. Pending codes cancelled.")
     elif command=="stop":
         DB.revoke()
         ctl("bootout",JOB)
@@ -191,18 +310,17 @@ def main(command):
     elif command in ("status","pair"):
         with DB.locked() as state:
             host=state["binding"]["origin"]
-            browser=state.get("browser",{})
+            count=len(active_devices(state))
         print("Agent:", "running" if running() else "not ready")
-        print("Browser:", "trusted until "+time.strftime("%Y-%m-%d",time.localtime(browser["until"]))
-              if browser.get("until",0)>time.time() else "none")
+        print("Active paired devices:",count)
         if command=="pair":
             if not running():
                 sys.exit("Wait for the Mac agent and Tailscale, then retry.")
-            print("Keep this output private. Pairing replaces the previous browser.")
+            print("Keep this output private. New browsers start with chat only.")
             print("Open in regular Safari:",host)
             print("One-time code (5 minutes):",DB.invite())
     else:
-        sys.exit("Use status, pair, revoke, stop or start.")
+        sys.exit("Use status, pair, access, revoke, stop or start.")
 
 
 if __name__=="__main__":

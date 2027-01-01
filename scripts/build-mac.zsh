@@ -13,11 +13,12 @@ xcrun swiftc "$flags[@]" -parse-as-library macOS/*.swift -o "$app/Contents/MacOS
 xcrun swiftc "$flags[@]" scripts/Icon.swift -o "$stage/icon"
 "$stage/icon" "$res/Lemma.icns"
 cp macOS/Info.plist "$app/Contents/"
+cp -X LICENSE THIRD_PARTY_NOTICES.md "$res/"
 cp -X identity.py local_intelligence.py conversation.py desktop.py documents.py library_search.py memory.py personality.md "$res/"
 cp -X scripts/updater.py "$res/"
 mkdir -p "$res/scripts"
 cp -X scripts/updater.py "$res/scripts/"
-cp -X web_release.py "$res/"
+cp -X history.py web_release.py remote_settings.py trusted.py remote_chat.py chat_contract.py "$res/"
 if [[ -n "${LEMMA_RELEASE_KEY:-}" ]]; then cp -X "$LEMMA_RELEASE_KEY" "$res/release.pub"; fi
 print -r -- "$python" > "$res/python-path"
 plutil -lint "$app/Contents/Info.plist"

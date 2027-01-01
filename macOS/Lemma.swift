@@ -31,7 +31,7 @@ struct ReplyView: View {
       if running && turn.answer.isEmpty {
         HStack {
           ProgressView().controlSize(.small)
-          Text(tr("Waiting for local model…", "正在等待本地模型回复…")).foregroundStyle(.secondary)
+          Text(tr("Waiting for or loading local model…", "正在等待或加载本地模型…")).foregroundStyle(.secondary)
         }
       } else {
         Text(formatted(turn.answer)).textSelection(.enabled).lineSpacing(5).fixedSize(
@@ -74,24 +74,34 @@ struct ReplyView: View {
   }
 }
 
+struct ModelPicker: View {
+  @Binding var selection: String
+  var body: some View {
+    Picker(tr("Model", "模型"), selection: $selection) {
+      ForEach(["quality", "fast", "automatic"], id: \.self) { mode in
+        Text(modeName(mode)).tag(mode)
+      }
+    }.labelsHidden().pickerStyle(.menu).fixedSize()
+      .help(tr("Quality for precision, Fast for short questions, Automatic chooses locally.",
+               "高质量适合精确任务，快速适合简短问题，自动模式在本地选择。"))
+  }
+}
+
 struct Workspace: View {
   @ObservedObject var app: Controller
   @ObservedObject var updates: Updates
   @FocusState private var focused: Bool
   @LocalState private var columns: NavigationSplitViewVisibility = .all
-  private let models = ["qwen3.5:27b", "qwen3.5:9b"]
-  private func modelLabel(_ name: String) -> String {
-    name == models[0] ? "Qwen 3.5 · 27B" : "Qwen 3.5 · 9B"
-  }
-
   private var knowledge: URL {
     FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent(".config/local-intelligence/knowledge", isDirectory: true)
   }
 
+  @LocalState private var savedVisible = false
+  @LocalState private var remoteVisible = false
   @LocalState private var deletingChat = false
   var sidebar: some View {
-    VStack(alignment: .leading, spacing: 18) {
+    VStack(alignment: .leading, spacing: 13) {
       HStack(spacing: 10) {
         if app.scope == "personal" { InstanceMark(size: 32) }
         Text(app.assistantName).font(.system(size: 23, weight: .semibold)).tracking(-0.8)
@@ -108,6 +118,11 @@ struct Workspace: View {
         Label(tr("New chat", "新对话"), systemImage: "square.and.pencil").frame(
           maxWidth: .infinity, alignment: .leading)
       }.keyboardShortcut("n").controlSize(.large)
+      Button { savedVisible = true } label: {
+        Label(tr("Saved chats", "已保存的对话"), systemImage: "bubble.left.and.bubble.right")
+      }.keyboardShortcut("f").buttonStyle(.plain)
+      Toggle(tr("Use memories and profile", "使用记忆和个人资料"), isOn: $app.personalContext)
+        .toggleStyle(.checkbox).font(.callout)
       if !app.messages.isEmpty || !app.draft.isEmpty {
         Button(role: .destructive) { deletingChat = true } label: {
           Label(tr("Delete chat", "删除对话"), systemImage: "trash")
@@ -156,6 +171,11 @@ struct Workspace: View {
         Text(tr("Select a folder to ask about local files.", "选择文件夹后，就可以针对本地文件提问。")).font(.callout).foregroundStyle(.secondary)
       }
       Spacer()
+      if app.scope == "personal" {
+        Button { remoteVisible = true } label: {
+          Label(tr("Remote access…", "远程访问…"), systemImage: "iphone.gen3")
+        }.buttonStyle(.link)
+      }
       Button { updates.showing = true } label: {
         Label(updates.available.map { tr("Update to ", "更新至 ") + $0 } ?? tr("Updates…", "更新…"), systemImage: "arrow.down.circle")
       }.buttonStyle(.link)
@@ -208,6 +228,7 @@ struct Workspace: View {
 
   var composer: some View {
     VStack(alignment: .leading, spacing: 10) {
+      Text(tr("Temporary · Not saved", "临时对话 · 不保存")).font(.callout).foregroundStyle(.secondary)
       if let error = app.error {
         Text(verbatim: error).foregroundStyle(.red).font(.callout).textSelection(.enabled)
       }
@@ -270,7 +291,8 @@ struct Workspace: View {
 
   var body: some View {
     NavigationSplitView(columnVisibility: $columns) {
-      sidebar
+      ScrollView { sidebar }
+        .navigationSplitViewColumnWidth(min: 220, ideal: 248, max: 310)
     } detail: {
       VStack(spacing: 0) {
         if app.messages.isEmpty && wallpaper != nil && !app.research {
@@ -285,9 +307,8 @@ struct Workspace: View {
       }
       .toolbar {
         ToolbarItem(placement: .principal) {
-          Picker(tr("Model", "模型"), selection: $app.model) {
-            ForEach(models, id: \.self) { m in Text(modelLabel(m)).tag(m) }
-          }.labelsHidden().pickerStyle(.menu).fixedSize().disabled(app.busy)
+          ModelPicker(selection: $app.model).disabled(app.busy)
+
         }
       }
     }
@@ -297,6 +318,10 @@ struct Workspace: View {
     }
     .navigationTitle(app.assistantName).frame(minWidth: 820, minHeight: 560)
     .sheet(isPresented: $app.memoryVisible) { MemoryView(app: app) }
+    .sheet(isPresented: $savedVisible) {
+      SavedChats(scope: app.scope, name: app.assistantName, model: app.defaultModel)
+    }
+    .sheet(isPresented: $remoteVisible) { RemoteAccessSheet() }
     .sheet(isPresented: $updates.showing) { UpdateSheet(updates: updates) }
     .task {
       while !Task.isCancelled {
@@ -318,11 +343,34 @@ struct LemmaApp: App {
       .defaultSize(width: 1080, height: 730)
       .windowToolbarStyle(.unified)
       .commands {
+        CommandGroup(replacing: .appInfo) {
+          Button(tr("About Lemma and licenses…","关于 Lemma 与许可…")) {
+            let notices = ["LICENSE", "THIRD_PARTY_NOTICES.md"].map { file -> String in
+              guard let url = Bundle.main.resourceURL?.appendingPathComponent(file),
+                    let text = try? String(contentsOf: url, encoding: .utf8) else { return file }
+              return text
+            }.joined(separator: "\n")
+            NSApp.orderFrontStandardAboutPanel(options: [
+              .credits: NSAttributedString(string: notices, attributes: [
+                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor
+              ])
+            ])
+          }
+        }
         CommandGroup(after: .appInfo) {
           Button(tr("Check for Updates…", "检查更新…")) { updates.showing = true; updates.check() }
             .disabled(controller.busy || controller.memoryVisible || updates.installing)
         }
       }
+    Settings {
+      VStack(alignment: .leading, spacing: 12) {
+        Text(tr("Default for new chats", "新对话默认模型")).font(.headline)
+        ModelPicker(selection: $controller.defaultModel)
+        Text(tr("Quality favors precision and translation. Fast favors short replies. Automatic considers the task and available local models.",
+                "高质量适合精确任务与翻译。快速适合简短回答。自动模式根据任务和可用的本地模型选择。"))
+          .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }.padding(24).frame(width: 360)
+    }
   }
 }
 

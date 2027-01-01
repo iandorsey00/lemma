@@ -38,6 +38,21 @@ class Tests(unittest.TestCase):
     def call(self,path,raw=b'{}',key="key"):
         return self.worker.signed(path,raw,key,"signature",self.worker.challenge()["nonce"])
 
+    @patch("trusted.verify")
+    def test_standalone_pairing_and_public_assets(self, verify):
+        from remote_service import home_assets
+        self.permit()
+        code = self.db.invite()
+        with self.assertRaises(Rejected):
+            self.call("/pair",json.dumps(dict(code=code,replace=True)).encode(),"standalone")
+        self.call("/pair",json.dumps(dict(code=code)).encode(),"standalone")
+        self.assertEqual(self.call("/resume"),{"name":"Demo"})
+        self.assertEqual(self.call("/resume",b'{"permissions":true}',"standalone"),{})
+        assets = home_assets()
+        manifest = json.loads(assets["/app.webmanifest"][0])
+        self.assertEqual((manifest["name"],manifest["display"],manifest["start_url"]),("Lemma","standalone","/"))
+        self.assertTrue(assets[manifest["icons"][0]["src"]][0].startswith(b"\x89PNG"))
+
     def test_invitation(self):
         code=self.db.invite()
         self.assertNotIn(code,self.db.path.read_text())
@@ -82,6 +97,8 @@ class Tests(unittest.TestCase):
                 self.call('/chat',json.dumps({**json.loads(self.data),k:'x'}).encode())
         self.model.assert_not_called()
         self.db.enroll(self.db.invite(),"new")
+        self.call("/resume")
+        self.db.revoke(self.db.check("key"))
         with self.assertRaises(Rejected): self.call("/resume")
         self.db.revoke()
         with self.assertRaises(Rejected): self.db.check("new")

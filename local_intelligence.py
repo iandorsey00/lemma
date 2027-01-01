@@ -11,6 +11,7 @@ from pathlib import Path
 import stat
 import sys
 import time
+import threading
 import unicodedata
 
 from identity import ACTIVE_IDENTITY
@@ -88,43 +89,299 @@ def read(fd, entries, name):
     return data.decode("utf-8-sig")
 
 
+MODES = ("automatic", "fast", "quality")
+ACTIVE_PLAN = ContextVar("active_plan", default=None)
+
+
+class ContextLimit(ValueError):
+    def __init__(self):
+        super().__init__("Context too large. Shorten the source or start a new chat.")
+
+
+class Overloaded(ValueError):
+    def __init__(self):
+        super().__init__("Local model busy. Try again shortly.")
+
+
+class Unavailable(ValueError):
+    def __init__(self):
+        super().__init__("Local model unavailable. Check Ollama or select another mode.")
+
+
+def assignments():
+    """Only an account owner can map modes to local tags and context sizes."""
+    from conversation import PROFILE, preference
+    from identity import check_parent
+    config = dict(fast=MODEL, quality=CHAT_MODEL, fast_context=8192, quality_context=8192,
+                  keep_alive_seconds=90)
+    try:
+        check_parent(PROFILE.parent)
+        folder = PROFILE.parent
+        info = folder.lstat()
+        if folder.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            raise Unavailable()
+        raw = preference(folder/"models.json", 2048, private=True)
+    except FileNotFoundError:
+        return config
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise Unavailable() from None
+    if type(data) is not dict or set(data) - set(config):
+        raise Unavailable()
+    config.update(data)
+    if type(config["keep_alive_seconds"]) is not int or not 15 <= config["keep_alive_seconds"] <= 300:
+        raise Unavailable()
+    for key in ("fast", "quality"):
+        name, size = config[key], config[key+"_context"]
+        if (type(name) is not str or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*(?:/[a-zA-Z0-9._-]+)?:[a-zA-Z0-9._-]+", name)
+                or len(name) > 128 or "cloud" in name.lower() or ".." in name
+                or type(size) is not int or not 4096 <= size <= 32768):
+            raise Unavailable()
+    return config
+
+
+def inventory(endpoint, configured):
+    """Filter to configured tags. Do not expose other models or active requests."""
+    try:
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", 11434, timeout=3)) as conn:
+            conn.request("GET", "/api/" + endpoint)
+            response = conn.getresponse()
+            if response.status != 200:
+                raise Unavailable()
+            rows = json.loads(response.read(2_000_000))["models"]
+            return {row["name"] for row in rows if row.get("name") in configured
+                    and not row.get("remote_host") and not row.get("remote_model")}
+    except (OSError, http.client.HTTPException, KeyError, AttributeError, TypeError, ValueError):
+        raise Unavailable() from None
+
+
+class ModelPlan:
+    def __init__(self, mode, question, history=(), documents=False, config=None):
+        from conversation import TRANSLATE, PRECISE, STRUCTURED, target_language, task_parts
+        if mode not in MODES:
+            raise ValueError("Choose an installed local model.")
+        self.config = assignments() if config is None else config
+        self.mode = mode
+        self.reason = "explicit"
+        self.choice = mode
+        self.warm = None
+        self.retries = 0
+        self.diagnostics = False
+        if mode == "automatic":
+            if documents:
+                self.reason = "documents"
+            elif TRANSLATE.search(question):
+                self.reason = "translation"
+            elif PRECISE.search(question) or STRUCTURED.search(question) or target_language(task_parts(question)[0]):
+                self.reason = "precision"
+            elif (len(question.encode()) > 450 or len(history) > 4 or
+                  len(json.dumps(history, ensure_ascii=False).encode()) > 3500):
+                self.reason = "context"
+            else:
+                self.reason = "short"
+            self.choice = "fast" if self.reason == "short" else "quality"
+        self.ready = False
+
+    @property
+    def name(self):
+        return self.config[self.choice]
+
+    @property
+    def context(self):
+        return self.config[self.choice+"_context"]
+
+    def prepare(self):
+        if self.ready:
+            return
+        tags = {self.config["fast"], self.config["quality"]}
+        available = inventory("tags", tags)
+        loaded = None
+        if self.diagnostics or (self.mode == "automatic" and self.reason == "short"):
+            with contextlib.suppress(Unavailable):
+                loaded = inventory("ps", tags) & available
+        if self.mode == "automatic":
+            if self.name not in available:
+                self.choice = "quality" if self.choice == "fast" else "fast"
+                self.reason = "available"
+            elif self.reason == "short" and loaded == {self.config["quality"]}:
+                self.choice, self.reason = "quality", "resident"
+        if self.name not in available:
+            raise Unavailable()
+        self.warm = None if loaded is None else self.name in loaded
+        self.ready = True
+
+
+def serialize(payload):
+    # Keep a stable prefix for consecutive turns. Never cache prompts locally.
+    ordered = {k: v for k, v in payload.items() if k != "question"}
+    if "question" in payload:
+        ordered["question"] = payload["question"]
+    return json.dumps(ordered, ensure_ascii=False, separators=(",", ":"))
+
+
+def fit_context(system, payload, context):
+    # Conservative byte estimate for common bilingual prose. Reserve output and framing.
+    capacity = (context - 1024 - 256) * 2
+    room = capacity - len(system.encode())
+    data = dict(payload)
+    for field in ("history", "evidence"):
+        if field in data:
+            data[field] = list(data[field])
+    remaining = len(serialize(data).encode())
+    for field, minimum in (("history", 0), ("evidence", 1)):
+        while remaining > room and len(data.get(field, ())) > minimum:
+            removed = data[field].pop(0 if field == "history" else -1)
+            remaining -= len(json.dumps(removed, ensure_ascii=False, separators=(",", ":")).encode()) + bool(data[field])
+    if remaining > room:
+        raise ContextLimit()
+    return data
+
+
 def chat(system, payload, schema=None):
+    from conversation import output_task, TranslationError, OutputError
     stream = ACTIVE_STREAM.get() if schema is None else None
-    if stream:
-        stream.count = len(payload.get("evidence", ()))
-    body = dict(
-        model=ACTIVE_MODEL.get(),
-        stream=stream is not None,
-        think=False,
-        options=dict(
-            num_ctx=8192 if ACTIVE_MODEL.get() == "qwen3.5:27b" else 16384,
-            num_predict=1024,
-            temperature=0 if schema else 0.25,
-        ),
-        messages=[
-            dict(role="system", content=system),
-            dict(role="user", content=json.dumps(payload, ensure_ascii=False)),
-        ],
-    )
-    if schema:
-        body["format"] = schema
-    result = request("chat", body)
-    if result.get("done_reason") == "length":
-        raise ValueError("Model response truncated. Try a shorter question.")
-    return result["message"]["content"]
+    plan = ACTIVE_PLAN.get()
+    measured = stream and plan and plan.diagnostics
+    task = None
+    if not schema:
+        system, payload, task = output_task(system, payload)
+    if plan:
+        if stream and getattr(stream, "cancelled", lambda: False)():
+            raise InterruptedError
+        started = time.perf_counter()
+        plan.prepare()
+        if measured:
+            stream.stats.update(discovery_s=time.perf_counter()-started,
+                                path=task.kind if task else "stream", validation_s=0.0,
+                                configured_context=plan.context)
+    for attempt in range(2):
+        if stream and getattr(stream, "cancelled", lambda: False)():
+            raise InterruptedError
+        if attempt:
+            if plan:
+                plan.retries += 1
+            system += ("\nRetry. Preserve all clauses, negations, line breaks and exact ZX tokens."
+                       if task.kind == "translation" else "\nRetry. Follow the required output language and format exactly.")
+        ctx = plan.context if plan else (8192 if ACTIVE_MODEL.get() == CHAT_MODEL else 16384)
+        fitted = fit_context(system, payload, ctx)
+        if stream:
+            stream.memory_ids = [m["memory_id"] for m in fitted.get("saved_memories", [])
+                                 if "memory_id" in m]
+            stream.count = len(fitted.get("evidence", ()))
+        if "evidence" in payload:
+            payload["evidence"][:] = fitted["evidence"]
+        body = dict(
+            model=plan.name if plan else ACTIVE_MODEL.get(), stream=stream is not None,
+            think=False, keep_alive=(str(plan.config.get("keep_alive_seconds", 90))+"s" if plan else "3m"),
+            options=dict(num_ctx=ctx, num_predict=1024, temperature=0 if schema or task else 0.25),
+            messages=[dict(role="system", content=system),
+                      dict(role="user", content=serialize(fitted))],
+        )
+        if schema:
+            body["format"] = schema
+        elif task and task.kind == "json":
+            body["format"] = "json"
+        if measured and not attempt:
+            stream.stats.update(preparation_s=time.perf_counter()-stream.start-stream.stats["discovery_s"],
+                                prompt_bytes=sum(len(m["content"].encode()) for m in body["messages"]))
+        if stream:
+            stream.hold = bool(task)
+        try:
+            result = request("chat", body)
+        finally:
+            if stream:
+                stream.hold = False
+        if result.get("done_reason") == "length":
+            raise ValueError("Model response truncated. Try a shorter question.")
+        text = result["message"]["content"]
+        if not stream:
+            text = re.sub(r"<think>.*?(?:</think>|$)", "", text, flags=re.S | re.I)
+        if not task:
+            return text
+        started = time.perf_counter()
+        try:
+            text = task.restore(text)
+        except (TranslationError, OutputError) as exc:
+            if measured:
+                stream.stats["last_rejection"] = exc.status
+            if attempt:
+                raise
+            continue
+        finally:
+            if measured:
+                stream.stats["validation_s"] += time.perf_counter()-started
+        if stream:
+            if getattr(stream, "cancelled", lambda: False)():
+                raise InterruptedError
+            stream.write(text, final=True)
+            stream.end = time.perf_counter()
+        return text
+
+
+# Keep embeddings and chat from starting competing inference in this worker.
+# Ollama remains the scheduler across processes and accounts.
+_INFERENCE = threading.BoundedSemaphore(1)
 
 
 def request(endpoint, body):
+    stream = ACTIVE_STREAM.get()
+    cancelled = getattr(stream, "cancelled", lambda: False)
+    deadline = time.monotonic() + 30
+    while not _INFERENCE.acquire(timeout=.2):
+        if cancelled():
+            raise InterruptedError
+        if time.monotonic() >= deadline:
+            raise Overloaded()
+    try:
+        if cancelled():
+            raise InterruptedError
+        return _request(endpoint, body)
+    finally:
+        _INFERENCE.release()
+
+
+def _request(endpoint, body):
+    plan = ACTIVE_PLAN.get()
     with contextlib.closing(
         http.client.HTTPConnection("127.0.0.1", 11434, timeout=120)
     ) as conn:
+        if endpoint == "embed":
+            body = dict(body, keep_alive="60s")
         conn.request(
             "POST",
             "/api/" + endpoint,
             json.dumps(body),
             {"Content-Type": "application/json"},
         )
+        stream = ACTIVE_STREAM.get()
+        if endpoint == "chat" and getattr(stream, "cancelled", None) and getattr(conn, "sock", None):
+            # Wake even a blocked first-token read when a different client stops this turn.
+            import socket
+            done, sock = threading.Event(), conn.sock
+
+            def monitor():
+                while not done.wait(.4):
+                    if stream.cancelled():
+                        with contextlib.suppress(OSError):
+                            sock.shutdown(socket.SHUT_RDWR)
+                        return
+
+            threading.Thread(target=monitor, daemon=True).start()
+            try:
+                response = conn.getresponse()
+                if response.status == 503:
+                    raise Overloaded()
+                if response.status != 200:
+                    raise Unavailable()
+                return stream.read(response)
+            finally:
+                done.set()
         response = conn.getresponse()
+        if response.status == 503:
+            raise Overloaded()
+        if response.status != 200 and plan:
+            raise Unavailable()
         if response.status != 200:
             raise ValueError(
                 f"Ollama HTTP {response.status}. Check ollama list for {body['model']}."
@@ -202,6 +459,10 @@ class Stream:
         self.end = None
         self.count = 0
         self.pending = ""
+        self.hold = False
+        self.metrics = {}
+        self.stats = {}
+        self.attempts = []
 
     def write(self, chunk, final=False):
         self.pending += chunk
@@ -224,11 +485,17 @@ class Stream:
             if self.emit is None:
                 print(piece, end="", flush=True)
             else:
+                start = time.perf_counter()
                 self.emit(piece)
+                if self.stats:
+                    self.stats["callback_s"] = self.stats.get("callback_s", 0) + time.perf_counter()-start
             self.events += 1
 
     def read(self, response):
         parts = []
+        # Ollama normally separates thinking. Suppress inline reasoning tags too,
+        # including tags split between streaming records.
+        pending, hidden = "", False
         for line in response:
             if not line.strip():
                 continue
@@ -241,13 +508,32 @@ class Stream:
             ):
                 raise ValueError("Invalid chat response.")
             chunk = message.get("content", "")
-            if chunk:
-                parts.append(chunk)
-                self.write(chunk)
+            pending += chunk
+            while pending:
+                marker = "</think>" if hidden else "<think>"
+                index = pending.lower().find(marker)
+                if index >= 0:
+                    piece, pending = pending[:index], pending[index+len(marker):]
+                else:
+                    hold = next((i for i in range(min(len(marker)-1, len(pending)), 0, -1)
+                                 if marker.startswith(pending[-i:].lower())), 0)
+                    piece, pending = pending[:len(pending)-hold], pending[len(pending)-hold:]
+                if piece and not hidden:
+                    parts.append(piece)
+                    if not self.hold:
+                        self.write(piece)
+                if index < 0:
+                    break
+                hidden = not hidden
             if event.get("done") is True:
-                self.write("", final=True)
-                self.end = time.perf_counter()
-                if self.first is None:
+                self.metrics = {k: event[k] for k in ("load_duration", "prompt_eval_duration",
+                    "eval_duration", "prompt_eval_count", "eval_count") if type(event.get(k)) is int}
+                if self.stats:
+                    self.attempts.append(self.metrics)
+                if not self.hold:
+                    self.write("", final=True)
+                    self.end = time.perf_counter()
+                if not self.hold and self.first is None:
                     raise ValueError("No visible answer from Ollama.")
                 return dict(
                     message=dict(content="".join(parts)),
@@ -340,9 +626,9 @@ def answer(
         system += " Only excerpts fit. State this limitation and avoid claims of complete coverage."
     if history and not had_matches:
         system += " If the question changes topic, say you found no matching evidence."
+    reply = clean_reply(chat(system, payload), len(payload["evidence"]))
     if passages is not None:
         passages.extend(payload["evidence"])
-    reply = clean_reply(chat(system, payload), len(payload["evidence"]))
     sources = "\n".join(f"[{e['id']}] {e['source']}" for e in payload["evidence"])
     if references is not None:
         references.extend(sources.splitlines())
@@ -379,6 +665,7 @@ def interaction(fd, args):
     prefs = "" if args.no_profile or args.scope == "work" else profile()
     memory = None if args.no_memory else Memory(args.scope)
     revision = None
+    active_ids = None
 
     def reset():
         nonlocal histories, previous
@@ -467,9 +754,11 @@ def interaction(fd, args):
             saved = []
             if memory is not None:
                 snapshot = memory.load()
-                if revision is not None and revision != snapshot["revision"]:
+                if revision is not None and (revision != snapshot["revision"] or
+                                             (active_ids is not None and active_ids != tuple(snapshot["items"]))):
                     reset()
                 revision = snapshot["revision"]
+                active_ids = tuple(snapshot["items"])
                 saved = list(snapshot["items"].values())
             research = command == "/docs" or (
                 command != "/chat" and fd is not None and research_turn(q, previous)
@@ -478,7 +767,7 @@ def interaction(fd, args):
             with streaming_turn(not args.no_stream, args.timings) as stream:
                 if research:
                     last_sources.clear()
-                    shared = records(saved, research=True)
+                    shared = records(relevant(saved, q) if saved and "meta" in saved[0] else saved, research=True)
                     reply = answer(
                         get_index(), q, history, args.brief, last_sources, shared
                     )
