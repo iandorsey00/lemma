@@ -118,6 +118,8 @@ case "$action" in
     for file in server.mjs proposal.mjs signing.mjs review.js index.html style.css; do
         copy "authority/$file" "$app/$file"
     done
+    copy LICENSE "$app/LICENSE"
+    copy THIRD_PARTY_NOTICES.md "$app/THIRD_PARTY_NOTICES.md"
     copy deployment/preflight.mjs "$app/preflight.mjs"
     copy "deployment/$unit" "/etc/systemd/system/$unit"
     systemctl daemon-reload

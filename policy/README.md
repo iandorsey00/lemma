@@ -2,11 +2,11 @@
 
 This proposal is inert. Neither checkout, PR approval, wizard installation nor a passing rehearsal authorizes production adoption. The rehearsal can patch a disposable source copy. The production signer still rejects the new digest.
 
-Review the diff from application base 1b264a0 to the exact candidate in a trusted full clone. Repeat after any integration changes.
+Review the history-only diff from application base 1b264a0 to the exact #5 revision in a trusted full clone. Repeat after any integration changes.
 
 ```sh
-git diff 1b264a0 92fb3be -- scripts/build-mac.zsh
-git show 92fb3be:scripts/build-mac.zsh | shasum -a 256
+git diff 1b264a0 42de9e268ebbe8aaf4465e664d5396dd5e583580 -- scripts/build-mac.zsh
+git show 42de9e268ebbe8aaf4465e664d5396dd5e583580:scripts/build-mac.zsh | shasum -a 256
 git apply --check policy/history-build.patch
 ```
 
@@ -25,4 +25,4 @@ git show "$app:scripts/build-mac.zsh" | shasum -a 256
 HOME="$(mktemp -d)" python3 -Bm unittest test_history_policy test_candidate_policy
 ```
 
-The tests apply both proposals to disposable files only and reconstruct each expected build from the older baseline. The checked-in verifier retains the original list. Reject unreviewed changes. This proposal assumes separate consent for the historical addition. If the owner declines that pin, prepare and test an independent single-pin change against the original policy before using the signer. Historical support is useful for rehearsal and does not require historical production tags. See the [candidate approval gates](https://github.com/iandorsey00/lemma/blob/62f1264/RELEASE-PLAN.md).
+The tests apply both proposals to disposable files only and reconstruct each expected build from the older baseline. The checked-in verifier retains the original list. Reject unreviewed changes. This proposal assumes separate consent for the historical addition. If the owner declines that pin, prepare and test an independent single-pin change against the original policy before using the signer. Historical support is useful for rehearsal and does not require historical production tags. See the [candidate approval gates](https://github.com/iandorsey00/lemma/blob/b659840317200d9de28ffd769dde7c391c091795/RELEASE-PLAN.md).

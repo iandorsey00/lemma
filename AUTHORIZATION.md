@@ -1,6 +1,6 @@
 # Authorizing a Lemma release from an iPhone
 
-For the reviewed guest layout, console-only setup, key-free passkey practice and restore procedure use [provisioning](PROVISIONING.md) and [recovery](RECOVERY.md). The kit keeps signing keys outside the state backup. Use its fixed private paths in place of the illustrative configuration below.
+For the reviewed guest layout, console-only setup, key-free passkey practice and restore procedure use [provisioning](PROVISIONING.md) and [recovery](RECOVERY.md). The kit keeps signing keys outside the state backup. Use only the fixed private paths from the guest template.
 
 ## Decision
 
@@ -65,24 +65,16 @@ The signed message contains the repository, bilingual notes, channel and proposa
 3. Install a supported Node 22+ runtime, Git, and OpenSSH with SSHSIG support. Use a dedicated unprivileged service manager, fixed PATH, one instance, no debug logging and no arbitrary environment injection. Keep the VM and guest startup independent of both worker sessions. Rehearse restart and FileVault login behavior before travel.
 4. Create a private GitHub App for publication. Select only this repository and Contents read/write plus mandatory metadata. Disable webhooks if unused. Keep the App private key in the guest with mode 600. The publisher requests a fresh installation token scoped to this repository for each push. Restrict creation of v* tags to the publisher where supported. In separate rules disallow tag deletion and replacement, and protect all branches including workflow changes against App writes. Confirm bypass behavior using test refs before trusting it. No workflow gets the publisher key. The signer uses public read APIs and may hit unauthenticated GitHub rate limits.
 5. Verify the existing pinned public key fingerprint independently. If the only private copy is on the Mac, the owner must access it once. Use an approved secure transfer or a compatible isolated agent. An accessible copy in a worker account defeats isolation. Secure offline recovery first, then isolate all copies with explicit owner approval. An encrypted key needs a working unattended agent after restart. A file directly readable by the signer increases guest-compromise risk. Do not export a non-exportable key or substitute another pin. Provision the release key and GitHub App key separately.
-6. Under the guest service user create ~/.lemma-authority with mode 700. Keep authority.json and secret files mode 600 outside the installed code. Use the following shape with actual values supplied locally only. The pin contains exactly the algorithm and base64 public blob with no comment.
-
-```json
-{
-  "origin": "https://signer.invalid",
-  "login": "OWNER_TAILNET_LOGIN",
-  "appId": "GITHUB_APP_CLIENT_ID",
-  "installationId": 123,
-  "appKey": "/private/path/to/app-key",
-  "signingKey": "/private/path/to/ssh-signing-key",
-  "pin": "ssh-ed25519 PUBLIC_BLOB"
-}
-```
-
-7. At the isolated guest console run `node server.mjs enroll` from the installed directory. Open the independent HTTPS bookmark on the iPhone, select Create signing passkey, and compare the entire displayed fingerprint to the local console. Enter the matching value only at that console. Stop enrollment and configure `node server.mjs serve` under the guest supervisor. Registration is an out-of-band public-key pin. The first actual approval proves possession. The prototype verifies ES256 assertions with Node crypto. Have the WebAuthn implementation and service configuration independently reviewed before entrusting a real key.
-8. Verify using a disposable installation first. Confirm that the wrong tailnet user, worker origin, invalid passkey, expired proposal, missing CI and conflicting tag fail. Rehearse publication interruption and read-back with a disposable repository before connecting production credentials. Exercise actual iPhone Safari. A private host, public repository and disposable local Git destination were used as separate fixtures in development. No live App push, trusted service provisioning or production signing was performed.
+6. Follow the [reviewed console procedure](PROVISIONING.md#install-the-separately-reviewed-kit). The installer creates the service home. Use [the configuration template](deployment/config.example), keep the two fixed key paths and replace only the owner-controlled identifiers and public pin. The preflight requires these paths. Use the wizard for enrollment, practice and service startup, under the service identity. Running the server from a developer checkout or administrator home selects the wrong credential store.
+7. With the production service stopped, enroll at the guest console. Require a matching fingerprint on the owner phone and guest before pinning. Practice without signing credentials. Test the passkey and reject a proposal for an eligible open PR. The bridge is the intended rehearsal target. The default policy should reject the candidate build digest. Do not change policy to clear a practice error.
+8. Verify blocked origins, devices, app permissions, missing checks, expired approvals and conflicting tags with disposable fixtures. Retain an encrypted, separately controlled recovery path. Only a separately authorized owner operation may enable production signing.
 
 ## Routine iPhone operation
+
+**Current release order.** Check the exact open PR head and current base on GitHub every time. #2 at `08a682e4c47ed8fd055b5981cba7bf962bd803c6` is the stable v0.7.3 bridge. Separately review #16 at `b659840317200d9de28ffd769dde7c391c091795` for v0.11.0-rc.1. #13 is the baseline and #15 is an isolated WebKit experiment. The kit and signer reviews are never release targets. Stop if the expected SHA differs. Both proposed [policy changes](policy/README.md) are inactive. The release authority must reject an unapproved native build digest.
+
+**Sign and publish** authorizes creation and publication of one signed tag together. There is no production sign-only button or separate later push approval. If both actions have not been authorized, cancel or reject. A fresh passkey challenge lasts at most 120 seconds. An expired review needs another comparison. The independent phone dashboard never installs the result.
+
 
 1. Review the open same-repository PR against dev/instances, its full SHA, diff and both green push checks. If enabled, run Prepare unsigned release review with the PR number and SHA.
 2. Open the independent signer bookmark. Enter the PR number, tap Review and check the exact repository, version, channel, base, head, notes, CI run, sensitive paths, permissions and rollback. Follow the exact compare link. Recheck the SHA before approval.
@@ -95,7 +87,7 @@ The signer maintains private history.json with event time, proposal digest, SHA,
 
 | Incident | Response |
 | --- | --- |
-| Emergency suspension or stolen phone | Deny the phone in tailnet policy and remove access to synced credentials. Run `node server.mjs suspend` under the signer account or stop the VM. Revoke the GitHub App installation to block further pushes. Revoke the Lemma browser separately. Suspension cannot recall an already issued signature or network request. |
+| Emergency suspension or stolen phone | Deny the phone in tailnet policy and remove access to synced credentials. Run `sudo ./setup-release-authority.sh --suspend --owner-approved` at the trusted guest console or stop the VM. Revoke the GitHub App installation to block further pushes. Revoke the Lemma browser separately. Suspension cannot recall an already issued signature or network request. |
 | Lost passkey or signing device | Stop the service. Recover the independent key and audited state on a trusted machine. Archive the old credential, enroll again at the trusted console and verify a disposable release. Clear SUSPENDED locally only after owner review. If the private key is lost, follow pin recovery below. |
 | Expired Lemma pairing | Pair again and issue a separate local update grant. The signer passkey is independent. |
 | GitHub account or publisher compromise | Suspend, revoke App tokens and keys, secure GitHub and MFA, inspect refs, rulesets, workflow and audit history. Compare published objects with offline records. Reissue a narrowly scoped App key after containment. |

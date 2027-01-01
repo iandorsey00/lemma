@@ -31,15 +31,7 @@ Each command signs a fresh challenge, origin, route and exact body using the pai
 
 ## Preparing, authorizing and publishing
 
-- **Prepare.** Set the plist base version, release-manifest.txt version, English and Chinese notes, schema and components. List required top-level modules in web_modules.txt. For example, a candidate tag v0.8.0-rc.1 uses plist 0.8.0. Prepare a separate reviewed stable manifest commit for v0.8.0. Require Linux and macOS checks on the exact SHA. The manual Prepare unsigned release review workflow records SHA and blob hashes without signing, writing refs or running candidate code. Manual dispatch requires the workflow on the default branch. Until then review the same blobs and CI on GitHub. No change to main is required to test the worker.
-- **Authorize.** Have a human independently compare the full SHA, diff, module list, tag and manifest against the approved review. An existing trusted device can use Git SSH signing with the private key matching the installed pin, for example `git -c gpg.format=ssh -c user.signingkey="$SIGNING_KEY_PATH" tag -s "$TAG" "$REVIEWED_SHA" -m "$TAG"` after approval. Verify the annotated tag against the pinned public key on an independent checkout. Publish only that exact reviewed tag with separate authorization. Protect v* refs against replacement and deletion. Record the signed tag object ID, commit, toolchain versions, checks and manifest hashes. The Mac rebuilds from the verified commit. Compiled binaries can vary by toolchain.
-- **Install.** The paired owner checks and confirms the exact offer separately. Pull requests, passing CI, channel changes and published tags cannot initiate installation.
-
-### Phase 7D.2 · Independent authorization
-
-See [the authorization guide](AUTHORIZATION.md) for the comparison, prototype, one-time VM and passkey setup, GitHub App publishing, iPhone review and emergency recovery. The signer reads immutable public Git objects, checks pinned CI definitions and exact-head results, and requires a fresh passkey assertion before signing. The release-preparation workflow has read-only access. A paired browser has no signing authority.
-
-The signer is provisioned independently of both worker branches. The existing manual signing path remains available for the 0.7.3 bootstrap. Rehearse with disposable keys before any production decision.
+Use [independent authorization](AUTHORIZATION.md#routine-iphone-operation) for the exact open application PRs and [verify the immutable release inputs](https://github.com/iandorsey00/lemma/blob/b659840317200d9de28ffd769dde7c391c091795/RELEASES.md#preparing-authorizing-and-publishing). This kit's preparation workflow takes a PR number and commit. The application workflow only records unsigned source hashes. Neither may sign. A bare Git tag command skips proposal and policy checks. If the isolated authority is unavailable, defer or obtain explicit approval for an independently verified offline procedure. Never substitute a branch head or new pin.
 
 Keep a protected offline recovery copy of the signing material. A new key requires independently authenticated local pin replacement on each account and a tested recovery backup. Signed packages preserve the installed pin. If a key is compromised, revoke update access, suspend publication and restore verified code and a trusted pin locally before re-enabling.
 
