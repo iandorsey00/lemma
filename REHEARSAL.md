@@ -8,22 +8,41 @@ In a **full, clean development clone** with Git, OpenSSH with SSHSIG, Node 22+, 
 
 The wizard uses a temporary home, runs scripts/check.sh with loopback tests enabled, then deployment/rehearse.py. It runs optional mobile tests when Python Playwright and a chromium executable are already present. A skipped browser is a pending gate. The extra CI workflow checks out full history on Linux and macOS. The ordinary updater suite does not require full history or launch a nested deployment journey.
 
+## Integrated candidate
+
+Both journeys pin application [62f1264ef488a2aabf0d833ff1f92274457b8e9d](https://github.com/iandorsey00/lemma/commit/62f1264ef488a2aabf0d833ff1f92274457b8e9d). A new head requires a reviewed pin change and fresh evidence. Use the [Studio handoff](https://github.com/iandorsey00/lemma/blob/62f1264/RELEASE-CHECKLIST.md). Keep the application and this verifier in distinct worktrees.
+
+1. Short route with only the 0.7.3 stable bridge and 0.11.0-rc.1 in the temporary tag namespace. The legacy updater installs the bridge. The bridge supervisor installs the candidate. Exercise explicit restore to the bridge and back before enabling new memory or adding extra devices to that registry. No production publication of intermediate features is needed for this test.
+2. Long route retains every prior transition, a disposable 0.10 stable promotion and the integrated candidate. Validate SQLite migrations against the candidate, both account scopes, stored preference and advanced memory restoration and explicit conversion.
+3. In each route compare both packaged language pages with the actual license and notices. Use the installed worker copy and matching Mac-only controller in a separate disposable account. Preserve the primary key and RC grant. Add a temporary-chat-only peer. Require denial of peer update authority until the explicit supervisor refresh. Grant stable only, revoke and check primary survival. This checks the registry, not physical browser key storage. Chromium signature and desktop layout checks are in the application handoff.
+4. The kit and candidate regression suites separately inject interrupted downloads, builds, swaps, failed heartbeat, automatic rollback, missing backup, malformed formats and unsupported schemas. The signed journeys use a simulated healthy heartbeat and explicit downgrade. No deliberate failures on live services.
+
+### Historical test synchronization
+
+The old Stop test clears a replacement immediately, before its thread necessarily enters the fake model. An isolated 60-run sample reproduced three false failures in #9 and none in the integrated build. In the long route only, the temporary repository applies the test_history.py diff from #9 to #11 to the 0.9.0, 0.9.1 and 0.10.0 fixture series. The added barrier requires the replacement call before clear. It retains both cancellation and call-count assertions. Each changed tree is a new fixture SHA printed beside the original and reviewed and signed **after** the change. No runtime file or pinned CI script changes. Bootstrap and final candidate are always the exact reviewed Git objects. No test failure is retried automatically.
+
+To independently exercise the original intermediate RC commits and their original tests, use the following in the same full disposable checkout. This path retains the timing race and can fail. Never ignore an unexpected failure.
+
+```sh
+HOME="$(mktemp -d)" python3 -B deployment/rehearse.py --original-tests
+```
+
 ## Evidence boundaries
 
-1. The journey copies commit 342da1b through the historical packager and runs its isolated self-test. The legacy offer and updater come from the checked-in 0.7.1 historical fixture. A private bare Git store has the actual #2 08a682e, #1 1b264a0, #5 42de9e2, #8 4959837 and #9 e5f66ba trees. The clone must include the pinned application commits. Stable promotions are fixture-only manifest changes. These historical pins intentionally do not follow moving PR heads. If history is missing, fetch the reviewed history in the development clone first.
+1. The journey copies commit 342da1b through the historical packager and runs its isolated self-test. The legacy offer and updater come from the checked-in 0.7.1 historical fixture. A private bare Git store has the actual #2 08a682e, #1 1b264a0, #5 42de9e2, #8 4959837 #9 e5f66ba and the pinned integrated trees. The clone must include the pinned application commits. Stable promotions are fixture-only manifest changes. These historical pins intentionally do not follow moving PR heads. If history is missing, fetch the reviewed history in the development clone first.
 2. The authority checks objects, pinned CI definitions, ancestry and manifests. PR and CI **responses** are simulated. The local fixture signs a real assertion with disposable P-256 credentials. Production authorization code signs annotated tags with disposable SSH Ed25519, pushes locally without force and verifies read-back. The GitHub App JWT/token and ref adapter have separate mocked tests. Nothing here proves live repository permission.
 3. The transport redirects official Git requests only into the temporary file repository. The legacy offer, tag validation, checkout, candidate Python suites, packaging, self-tests and swaps run. Linux stands in for the Swift verifier binary. macOS builds it. A test account writes a recovery copy and plist with launchctl stubbed. The simulated paired registry uses a stub for the device signature. The phone requests RC and independently confirms each later offer. The copied bootstrap supervisor runs the replacements with a simulated fresh worker heartbeat. No browser is present during the swap. Reconnect checks running version, same pairing and pin, no source permissions, and unchanged fictional memory, document, conversation and second-account markers.
 4. The simulated phone and virtual CTAP2 tests are separate from that journey. Chromium checks both locales at 375px, approval, cancellation, a dropped polling response and reconnect without duplicate installation. Apple CI uses WKWebView and native builds. Neither proves physical Safari, Tailscale or LaunchAgent recovery.
 
 ## Conversation integration
 
-The path is 0.7.1 → 0.7.3 → 0.8.0-rc.1 → fixture 0.8.0 → 0.9.0-rc.1 → fixture 0.9.0 → 0.9.1-rc.1 → fixture 0.9.1 → 0.10.0-rc.1. Each tag is separate. Synthetic promotions are outside the application branch ancestry. All proposals use the historical development base. Real releases require rechecking ancestry against the then-current branch.
+The path is 0.7.1 → 0.7.3 → 0.8.0-rc.1 → fixture 0.8.0 → 0.9.0-rc.1 → fixture 0.9.0 → 0.9.1-rc.1 → fixture 0.9.1 → 0.10.0-rc.1 → fixture 0.10.0 → 0.11.0-rc.1. Each tag is separate. Synthetic promotions are outside the application branch ancestry. All proposals use the historical development base. Real releases require rechecking ancestry against the then-current branch.
 
-For 0.9 only, the rehearsal uses a disposable signer source copy with the [pending build pin](policy/README.md). It creates scoped databases with the new desktop module while the pre-history worker is installed. It reads both using the installed candidate module locally, confirms manual rollback to 0.8.0 and return to 0.9, and checks byte preservation, pairing and running version. The harness stages an account backup, reads it in the candidate, and runs the 0.7.2 Python desktop identity action against the staged account. Worker routing and heartbeat remain simulated. No remote Work access is enabled. Physical SwiftUI, simultaneous live processes and an actual user login still need device checks.
+From 0.9 onward the rehearsal uses a disposable signer source copy with [pending build pins](policy/README.md). It creates scoped databases with the new desktop module while the pre-history worker is installed. It reads both using the installed candidate module locally, confirms manual rollback to 0.8.0 and return to 0.9, and checks byte preservation, pairing and running version. The harness stages an account backup, reads it in the candidate, and runs the 0.7.2 Python desktop identity action against the staged account. Worker routing and heartbeat remain simulated. No remote Work access is enabled. Physical SwiftUI, simultaneous live processes and an actual user login still need device checks.
 
 Run #5’s separate conversation browser checks for temporary mode, reconnect and revocation. Check both authorized and revoked states for each private source. Verify restored titles, searches, citations and exports with grants off before enabling the paired browser. The service does not persist summaries. Clearing the latest temporary job is best effort over the network with an in-memory timeout.
 
-After the first staged restore, the journey checks the stable 0.9.0 fixture and installs the actual #8 candidate. Both readers must open fresh Personal and Work restores, including a persisted Fast preference in #8. The rehearsal compares the offline migration excerpt byte-for-byte with the pinned #8 implementation and checks the schema definitions against #5. Any drift requires review before updating the fixture.
+After the first staged restore, the journey checks the stable 0.9.0 fixture and installs the #8 runtime. Both readers must open fresh Personal and Work restores, including a persisted Fast preference in #8. The rehearsal compares the offline migration excerpt byte-for-byte with the pinned #8 implementation and checks the schema definitions against #5. Any drift requires review before updating the fixture.
 
 ## Memory integration
 
@@ -33,7 +52,7 @@ Run the [independent memory tests](https://github.com/iandorsey00/lemma/blob/e5f
 
 ## Codex Local defect retest
 
-Use clean development worktrees with disposable homes and fictional data. Never point the tests at live account storage. Run from the updated #7 checkout in a full clone with both application commits available.
+Use clean development worktrees with disposable homes and fictional data. Never point the tests at live account storage. Run from this recovery checkout in a full clone with both application commits available.
 
 ```zsh
 HOME="$(mktemp -d)" python3 -B -m unittest -v test_deployment

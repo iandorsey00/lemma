@@ -13,3 +13,16 @@ git apply --check policy/history-build.patch
 Expected change adds only history.py to the existing native resources copy. Require SHA-256 `6cb58159ae330ed46053d4e5dc33693224e79ec63acdff9350f25b861543adc8`. Review the bundled module and CI evidence separately. The digest covers the build script alone. It does not attest to imported code.
 
 Only after the owner independently approves this exact addition, record the decision and digest offline. In a separate clean trusted provisioning checkout apply the reviewed patch with `git apply policy/history-build.patch`. Verify the diff preserves both earlier hashes and all other checks. Use the reviewed policy for both proposal preparation and guest provisioning. Keep an already installed guest suspended during a separately reviewed code replacement. The wizard refuses conflicting installed files. Do not overwrite state, keys or pins. To withdraw approval suspend signing and restore the previously reviewed code. Every release still requires independent passkey approval, verified CI and separate installation consent.
+
+## 0.11 candidate notice copies · separate owner decision
+
+The second inert diff [license-build.patch](license-build.patch) follows the history proposal and adds exactly one SHA-256 digest, `48be1f96def559a4e38dc46e35c2d38981e1f0e1fedc2df49eb103b7965e9626`. The corresponding build change copies LICENSE and THIRD_PARTY_NOTICES.md into Resources. No other build action changes from #12. Confirm manually in a full development clone.
+
+```zsh
+app=$(sed -n 's/^CANDIDATE = "\(.*\)"/\1/p' deployment/rehearse.py)
+git diff 34c119c "$app" -- scripts/build-mac.zsh
+git show "$app:scripts/build-mac.zsh" | shasum -a 256
+HOME="$(mktemp -d)" python3 -Bm unittest test_history_policy test_candidate_policy
+```
+
+The tests apply both proposals to disposable files only and reconstruct each expected build from the older baseline. The checked-in verifier retains the original list. Reject unreviewed changes. This proposal assumes separate consent for the historical addition. If the owner declines that pin, prepare and test an independent single-pin change against the original policy before using the signer. Historical support is useful for rehearsal and does not require historical production tags. See the [candidate approval gates](https://github.com/iandorsey00/lemma/blob/62f1264/RELEASE-PLAN.md).
