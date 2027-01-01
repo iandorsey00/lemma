@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from scripts import updater
 
 DATA = Path.home() / "Library/Application Support/Lemma/Remote"
-ASSETS = ("scripts/updater.py", "personality.md", "trusted_phone/index.html",
+ASSETS = ("LICENSE", "THIRD_PARTY_NOTICES.md", "scripts/updater.py", "personality.md", "trusted_phone/index.html",
           "trusted_phone/zh-Hans/index.html", "trusted_phone/app.js", "trusted_phone/style.css")
 
 

@@ -16,9 +16,10 @@ from remote_service import home_assets
 BEFORE = "54480df16cefb9934e1cd5684855883783930b84"
 
 
-def exercise(browser, cn, screenshots, before=False):
+def exercise(browser, cn, screenshots, before=False, desktop=False):
     locale = "zh-Hans" if cn else "en"
-    page = browser.new_page(viewport=dict(width=390,height=844),is_mobile=True,has_touch=True,
+    page = browser.new_page(viewport=dict(width=1440,height=900) if desktop else dict(width=390,height=844),
+                            is_mobile=not desktop,has_touch=not desktop,
                             timezone_id="UTC", locale=locale, color_scheme="light")
     page.set_default_timeout(8000)
     errors, requests = [], []
@@ -26,7 +27,7 @@ def exercise(browser, cn, screenshots, before=False):
     page.on("dialog", lambda dialog: dialog.dismiss())
     assets = home_assets()
     brand = "松间" if cn else "Juniper"
-    grant = dict(name=brand, history=["read","write","organize","delete","export"],memory=True,
+    grant = dict(name=brand,device="Notebook" if desktop else "Phone",expires=1800000000,history=["read","write","organize","delete","export"],memory=True,
                  access=["memories","documents"], logo=base64.b64encode(assets["/touch.png"][0]).decode())
     def turn(i):
         return dict(id=str(i),seq=i,created=1780315200+i,choice="quality",status="completed",
@@ -68,7 +69,7 @@ def exercise(browser, cn, screenshots, before=False):
 
     def shot(name):
         if screenshots:
-            page.screenshot(path=screenshots/f"{locale}-{'before' if before else 'after'}-{name}.png")
+            page.screenshot(path=screenshots/f"{locale}-{'before' if before else 'desktop' if desktop else 'after'}-{name}.png")
     def fits(selector):
         assert page.eval_on_selector(selector,"e=>e.scrollWidth<=e.clientWidth+1"), selector
 
@@ -94,7 +95,17 @@ def exercise(browser, cn, screenshots, before=False):
     assert page.is_hidden("#update")
     assert page.locator('link[rel=manifest]').get_attribute("href")=="/app.webmanifest"
     assert page.evaluate("!navigator.serviceWorker.controller")
-    page.click("#settingsButton")
+    if desktop:
+        page.keyboard.press("Control+k")
+        assert page.evaluate("document.activeElement.id==='find'")
+        page.keyboard.press("Escape")
+        page.keyboard.press("Alt+/")
+        assert page.evaluate("document.activeElement.id==='question'")
+        page.keyboard.press("Control+,")
+        page.wait_for_selector("#settings")
+        assert "Notebook" in page.inner_text("#device")
+    else:
+        page.click("#settingsButton")
     page.select_option("#theme","dark")
     page.click("#memoryButton")
     start=time.perf_counter()
@@ -105,6 +116,10 @@ def exercise(browser, cn, screenshots, before=False):
     page.wait_for_selector("#memoryEdit")
     shot("review")
     assert page.evaluate("el('memoryEdit').querySelector('button').getBoundingClientRect().height>=44")
+    if desktop:
+        assert not errors,errors
+        page.close()
+        return
     page.click("#memoryClose")
     page.click("#settingsButton")
     page.select_option("#size","largest")
@@ -171,4 +186,5 @@ if __name__=="__main__":
             if options.screens:
                 exercise(browser,language,options.screens,True)
             exercise(browser,language,options.screens)
+            exercise(browser,language,options.screens,desktop=True)
         browser.close()

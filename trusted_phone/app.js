@@ -138,7 +138,8 @@ function reviewEntry(card,item,data,op,label,edit,trigger){
     loadMemory({op,confirm:op,rev:data.rev,grant:data.grant,id:item.id,
       text:input?input.value:item.text,category:category?category.value:item.category});
   };
-  (input||bar.firstChild).focus();
+  (input||bar.firstChild).focus({preventScroll:true});
+  form.scrollIntoView({block:form.offsetHeight>el('memoryPanel').clientHeight-90?'start':'nearest'});
 }
 async function loadMemory(change=null,last=''){
   const id=++memorySerial, rows=el('memoryRows'), status=el('memoryStatus');
@@ -180,7 +181,8 @@ async function loadMemory(change=null,last=''){
     filter();
     function entry(item){
       const pending=item.state==='pending', card=node('article',undefined,results);
-      node('small',(pending?'':'#'+item.id+' · ')+[item.category,item.source,item.origin].map(k=>memoryTerms[k]).join(' · ')+
+      node('small',(pending?'':'#'+item.id+' · ')+tr('Category: ','类别：')+memoryTerms[item.category]+
+        ' · '+tr('Status: ','状态：')+memoryTerms[item.source]+' · '+memoryTerms[item.origin]+
         ' · '+dateLabel(item.updated),card);
       node('p',item.text,card);
       if(item.conflicts?.length)node('p',tr('Compare with ','对比 ')+item.conflicts.map(k=>'#'+k).join(', '),card);
@@ -254,7 +256,7 @@ function display(reply){
   grants=reply.history||[];
   el('memoryButton').hidden=!reply.memory;
   el('name').textContent=reply.name;
-  el('device').textContent=reply.device?reply.device+' · '+tr('Expires ','到期 ')+dateLabel(reply.expires):'';
+  el('device').textContent=reply.device?tr('This browser: ','当前浏览器：')+reply.device+' · '+tr('Expires ','到期 ')+dateLabel(reply.expires):'';
   el('tools').hidden=false;
   if(reply.updates&&sessionStorage.getItem('lemma-result')){
     sessionStorage.removeItem('lemma-result');
@@ -520,6 +522,26 @@ question.addEventListener('keydown',e=>{
     if(!e.repeat)el('chat').requestSubmit();
   }
 });
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||composing||e.isComposing||e.repeat||e.keyCode===229||
+     el('composer').hidden||document.querySelector('dialog[open]'))return;
+  if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey){
+    if(e.key.toLowerCase()==='k'&&!el('historyButton').hidden){
+      e.preventDefault();
+      el('historyButton').click();
+      el('find').focus();
+    }else if(e.key===','){
+      e.preventDefault();
+      settings();
+    }
+  }else if(e.altKey&&e.code==='Slash'&&!question.disabled){
+    e.preventDefault();
+    question.focus();
+  }else if(e.key==='Escape'&&!el('stop').hidden){
+    e.preventDefault();
+    el('stop').click();
+  }
+});
 main.addEventListener('click',e=>{
   if(!e.target.closest('a,button,summary')&&!composing)question.blur();
 });
@@ -610,10 +632,11 @@ function controls(){
   el('source').hidden=!!selected||el('mode').length<2||running;
   el('titleBar').hidden=false;
   el('titleBar').replaceChildren();
-  node('span',selected?tr('Saved · ','已保存 · ')+(selected.title||tr('New chat','新对话')):
+  const heading=node('span',selected?tr('Saved on Mac · ','已保存在 Mac · ')+(selected.title||tr('New chat','新对话')):
       tr('Temporary · Not saved','临时对话 · 不保存'),el('titleBar'));
   if(selected){
-    button(el('titleBar'),tr('Temporary','临时对话'),temporary,'quiet');
+    heading.title=heading.textContent;
+    button(el('titleBar'),tr('New temporary chat','新临时对话'),newTemporary,'quiet');
     el('note').textContent=tr('Personal · Saved on Mac · ','个人 · 保存在 Mac 上 · ')+sources[selected.source];
   }else el('note').textContent=tr('Each question stands alone · Sources reset after sending','每次提问相互独立 · 发送后重置资料');
   if(legacyPackage)el('note').textContent=tr('Legacy package · Update from Mac to enable saved chats','旧安装包 · 请从 Mac 更新以启用已保存的对话');

@@ -343,6 +343,20 @@ struct LemmaApp: App {
       .defaultSize(width: 1080, height: 730)
       .windowToolbarStyle(.unified)
       .commands {
+        CommandGroup(replacing: .appInfo) {
+          Button(tr("About Lemma and licenses…","关于 Lemma 与许可…")) {
+            let notices = ["LICENSE", "THIRD_PARTY_NOTICES.md"].map { file -> String in
+              guard let url = Bundle.main.resourceURL?.appendingPathComponent(file),
+                    let text = try? String(contentsOf: url, encoding: .utf8) else { return file }
+              return text
+            }.joined(separator: "\n")
+            NSApp.orderFrontStandardAboutPanel(options: [
+              .credits: NSAttributedString(string: notices, attributes: [
+                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor
+              ])
+            ])
+          }
+        }
         CommandGroup(after: .appInfo) {
           Button(tr("Check for Updates…", "检查更新…")) { updates.showing = true; updates.check() }
             .disabled(controller.busy || controller.memoryVisible || updates.installing)

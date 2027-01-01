@@ -13,6 +13,7 @@ xcrun swiftc "$flags[@]" -parse-as-library macOS/*.swift -o "$app/Contents/MacOS
 xcrun swiftc "$flags[@]" scripts/Icon.swift -o "$stage/icon"
 "$stage/icon" "$res/Lemma.icns"
 cp macOS/Info.plist "$app/Contents/"
+cp -X LICENSE THIRD_PARTY_NOTICES.md "$res/"
 cp -X identity.py local_intelligence.py conversation.py desktop.py documents.py library_search.py memory.py personality.md "$res/"
 cp -X scripts/updater.py "$res/"
 mkdir -p "$res/scripts"

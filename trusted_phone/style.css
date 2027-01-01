@@ -52,7 +52,10 @@ header{padding:7px 0 0;gap:5px}
 #logo{width:33px;height:33px;object-fit:contain;border-radius:10px}
 #name{font-size:1.23rem;letter-spacing:-.03em;min-width:0;margin-right:auto;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 #titleBar{padding:0 6px;border-bottom:1px solid var(--line);font-size:.875rem;color:var(--muted);min-height:35px}
-#titleBar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#titleBar span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+#titleBar button.quiet{max-width:44%}
+#memoryEdit{scroll-margin-block:80px 18px}
+#device{color:var(--ink);font-weight:600}
 #titleBar button{flex-shrink:0;padding:6px}
 #wall{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;opacity:.13;z-index:-1}
 [data-wallpaper=false] #wall{display:none}
@@ -153,3 +156,21 @@ dialog article{border-top:1px solid var(--line);padding:10px 0}
 #memoryEdit input[type=checkbox]{margin-inline:10px}
 ::placeholder{color:var(--muted);opacity:1}
 @media(prefers-contrast:more){:root[data-theme]{--muted:var(--ink);--line:var(--ink)}}
+#licensing pre{white-space:pre-wrap;overflow-wrap:anywhere;font: .92rem/1.55 system-ui,sans-serif}
+
+@media(min-width:900px){
+  body{max-width:980px;padding-inline:30px}
+  header{padding-block:20px 8px;gap:12px}
+  #logo{width:40px;height:40px}
+  #name{font-size:1.45rem}
+  #titleBar{padding:6px 0;font-size:.96rem;min-height:48px}
+  #log,footer{width:min(100%,740px);margin-inline:auto}
+  footer{padding-bottom:18px}
+  #log{padding-block:1rem;line-height:1.65}
+  #drawer{width:min(40vw,480px)}
+  dialog{width:560px}
+  #memoryPanel{width:min(80vw,700px)}
+  #memoryPanel article{padding-block:18px}
+  #memoryEdit{padding:20px}
+}
+.keys{display:none}@media(min-width:900px){.keys{display:block;font-size:.88rem}}

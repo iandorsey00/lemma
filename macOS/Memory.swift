@@ -141,6 +141,14 @@ private struct CollectionReply: Decodable {
   let muted: [String]?
 }
 
+private func filterLabel(_ key: String) -> String {
+  switch key {
+  case "inferred": return tr("Status · Tentative","状态 · 未确认")
+  case "inference": return tr("Category · Inference","类别 · 推测")
+  default: return labelFor(key)
+  }
+}
+
 private func labelFor(_ value: String) -> String {
   let terms = ["identity":"身份","preference":"偏好","knowledge":"知识","episodic":"事件","inference":"推测",
                "user":"手动保存","confirmed":"已确认","inferred":"未确认推测","suggested":"建议","pending":"待审核",
@@ -348,7 +356,7 @@ struct MemoryView: View {
       }
       if let usage = book?.usage {
         Text(usage.summary).font(.callout.monospacedDigit())
-        Text(tr("Inactive and expired entries count toward capacity.", "归档、过时和到期记录均占用容量。")).font(.caption)
+        Text(tr("Inactive and expired entries count. Older apps require a separate downgrade before reading this format.", "归档、过时和到期记录均占用容量。旧版应用读取前需单独降级格式。")).font(.caption)
       }
       Text(tr("Only approved memories are saved from chats. Inferences remain tentative. Deleting memory leaves chat history intact.",
               "对话中的记忆需审核后保存。推测未经确认。删除记忆不会删除对话。")).foregroundStyle(.secondary)
@@ -356,7 +364,7 @@ struct MemoryView: View {
         TextField(tr("Search text or #ID", "搜索文字或编号"), text:$search)
         Picker(tr("Filter","筛选"), selection:$filter) {
           ForEach(["all","pending","user","confirmed","inferred","due","expired","archived","outdated"]+categories, id: \.self) {
-            Text(labelFor($0)).tag($0)
+            Text(filterLabel($0)).tag($0)
           }
         }.labelsHidden().frame(width:145)
         Button(tr("Add","新建")) { edit(nil) }
