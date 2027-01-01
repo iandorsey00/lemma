@@ -82,7 +82,10 @@ class Session:
                 )
         snapshot = (store.load() if action != "ask" or message.get("personalContext", True)
                     else {"revision": None, "items": {}})
-        if self.revision != snapshot["revision"]:
+        # Drop cached follow-ups when expiring records leave the active set.
+        active_ids = tuple(snapshot["items"])
+        if self.revision != snapshot["revision"] or active_ids != getattr(self, "active_ids", ()):
+            self.active_ids = active_ids
             self.histories = {False: [], True: []}
             self.revision = snapshot["revision"]
         items = snapshot["items"]
@@ -147,7 +150,7 @@ class Session:
                         history,
                         False,
                         [],
-                        records(items.values(), True),
+                        records(relevant(items.values(), q) if any("meta" in i for i in items.values()) else items.values(), True),
                         evidence,
                     )
             else:

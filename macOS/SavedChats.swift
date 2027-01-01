@@ -222,9 +222,9 @@ struct SavedChats: View {
       Button(tr("New saved chat", "新建已保存的对话")) {
         change("create", ["token": UUID().uuidString.lowercased()])
       }.keyboardShortcut("n")
-      if scope == "personal" {
+      Group {
         Menu(tr("New with a source…", "新建关联资料的对话…")) {
-          ForEach(["documents","notes","memories","inferred","profile"], id: \.self) { source in
+          ForEach(scope == "personal" ? ["documents","notes","memories","inferred","profile"] : ["memories","inferred"], id: \.self) { source in
             Button(sourceName(source)) {
               change("create", ["source": source, "token": UUID().uuidString.lowercased()])
             }

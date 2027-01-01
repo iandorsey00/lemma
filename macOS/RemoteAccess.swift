@@ -9,6 +9,8 @@ private struct RemoteState: Decodable {
   let revision: String?
   let access: [String]?
   let history: [String]?
+  let memory: [String]?
+  let memorySupported: Bool?
   let historySupported: Bool?
   let libraries: [String: [String]]?
 }
@@ -91,6 +93,21 @@ struct RemoteAccessSheet: View {
     }
   }
 
+  private var memoryPermissions: some View {
+    Section {
+      ForEach(["read", "write"], id: \.self) { key in
+        Toggle(key == "read" ? tr("Review memories", "查看记忆") : tr("Approve, edit and forget", "确认、编辑和忘记"),
+          isOn: Binding(get: { state?.memory?.contains(key) == true }, set: { enabled in
+            var next = Set(state?.memory ?? [])
+            if enabled { next.insert(key) } else if key == "read" { next.removeAll() } else { next.remove(key) }
+            request("memory", fields: ["memory": next.sorted()])
+          })).disabled(key == "write" && state?.memory?.contains("read") != true)
+      }
+    } header: { Text(tr("Manage Personal memory", "管理个人记忆")) }
+    footer: { Text(tr("Requires advanced memory and saved memory access. Suggestions also require saved chat reading. Inferences need their own grant.",
+      "需启用高级记忆并授权访问已确认的记忆。查看建议还需读取已保存的对话。推测需要单独授权。")) }
+  }
+
   private var historyPermissions: some View {
     Section {
       let labels = ["read": tr("Read saved chats", "读取已保存的对话"),
@@ -145,6 +162,7 @@ struct RemoteAccessSheet: View {
       if state?.paired == true {
         Form {
           permissions
+          if state?.memorySupported == true || state?.memory?.isEmpty == false { memoryPermissions }
           if state?.historySupported == true { historyPermissions }
           else {
             Text(tr("Saved chats require the 0.9 worker.", "已保存的对话需要 0.9 版网页服务。"))

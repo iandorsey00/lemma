@@ -1,7 +1,10 @@
 {
-  "version": "v0.9.1-rc.1",
-  "components": ["web", "worker"],
+  "version": "v0.10.0-rc.1",
+  "components": [
+    "web",
+    "worker"
+  ],
   "schema": 1,
-  "en": "Choose Quality, Fast or Automatic. Checked bilingual translations and shared chat model preferences. The native picker requires a separate desktop update.",
-  "zh": "可选择高质量、快速或自动模式。支持双语翻译检查和跨设备对话模型偏好。桌面选择器需单独更新。"
+  "en": "Optional memory review for Personal saved chats. Upgrade both clients and back up before enabling the new memory format on Mac. Disable it before downgrading.",
+  "zh": "可选的个人对话记忆审核。启用新记忆格式前请先升级两个客户端并备份。降级前请恢复旧格式。"
 }

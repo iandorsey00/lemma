@@ -1,5 +1,10 @@
 """Explicit, bounded preferences outside the project. No model-driven writes."""
 
+import contextlib
+import datetime
+import hashlib
+import time
+import unicodedata
 import fcntl
 import json
 import os
@@ -31,7 +36,7 @@ def valid_text(text):
     )
 
 
-def validate(data):
+def validate_legacy(data):
     if not isinstance(data, dict) or set(data) != {"revision", "items"}:
         raise ValueError("Unexpected memory format.")
     if len(json.dumps(data, ensure_ascii=False, indent=2).encode()) > 32768:
@@ -80,7 +85,7 @@ def category(item):
     return "unclassified", "unknown"
 
 
-def relevant(items, question):
+def tagged(items, question):
     """Filter tagged entries only. Keep legacy, untagged memories available."""
     query = question.casefold()
     def matches(topic):
@@ -98,10 +103,17 @@ def records(items, research=False):
     for item in items:
         if research and not item["docs"]:
             continue
+        if "meta" in item and not active(item["meta"]):
+            continue
         kind, origin = category(item)
+        if "meta" in item:
+            kind = item["meta"]["category"]
+            origin = "reviewed"
         result.append(
             dict(text=item["text"], source=item.get("source", "user"), kind=kind, category_source=origin)
         )
+        if "meta" in item:
+            result[-1]["memory_id"] = item["memory_id"]
     return result
 
 
@@ -113,11 +125,20 @@ class Memory:
     def __init__(self, scope):
         if scope not in ("personal", "work"):
             raise ValueError("Unknown memory scope.")
+        self.scope = scope
         self.root = conversation.PROFILE.parent
         conversation.check_parent(self.root)
         self.path = self.root / f"memory-{scope}.json"
 
     def load(self):
+        data = self.raw()
+        if "schema" not in data:
+            return data
+        return dict(revision=data["revision"], items={
+            k: dict(item, meta=data["meta"][k], memory_id=k) for k, item in data["items"].items()
+            if active(data["meta"][k])})
+
+    def raw(self):
         conversation.check_parent(self.root)
         try:
             info = self.root.lstat()
@@ -131,8 +152,7 @@ class Memory:
             return {"revision": 0, "items": {}}
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not private(info):
             raise ValueError("Memory requires a private regular file.")
-        data = json.loads(conversation.preference(self.path, 32768))
-        validate(data)
+        data = decode(conversation.preference(self.path, 131072, private=True), self.scope)
         return data
 
     def run(self, command, rest):
@@ -152,15 +172,41 @@ class Memory:
     def clear(self, expected):
         return self._write(None, "", expected)
 
-    def _write(self, command, rest, expected=None):
+    @contextlib.contextmanager
+    def locked(self):
         conversation.check_parent(self.root)
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         # Lock the directory so replacing the JSON inode cannot bypass the lock.
         fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            data = self.load()
+            yield self.raw()
+        finally:
+            os.close(fd)
+
+    def commit(self, data):
+        validate(data, self.scope)
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=self.root, prefix=".memory-", delete=False
+        ) as tmp:
+            try:
+                json.dump(data, tmp, ensure_ascii=False, indent=2)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            except BaseException:
+                os.unlink(tmp.name)
+                raise
+        try:
+            os.replace(tmp.name, self.path)
+        finally:
+            if os.path.exists(tmp.name):
+                os.unlink(tmp.name)
+
+    def _write(self, command, rest, expected=None):
+        with self.locked() as data:
             items = data["items"]
+            if "schema" in data and command in ("/correct", "/classify"):
+                require(active(data["meta"].get(rest.partition(" ")[0], {"state":"missing"})))
             data["revision"] += 1
             if command is None:
                 if type(expected) is not int or expected != data["revision"] - 1:
@@ -203,22 +249,345 @@ class Memory:
                     message = f"Updated {key}. Sharing unchanged."
             if command not in (None, "/forget") and not valid_text(items[key]["text"]):
                 raise ValueError("Enter one printable line of 1–512 UTF-8 bytes.")
-            validate(data)
-            with tempfile.NamedTemporaryFile(
-                "w", encoding="utf-8", dir=self.root, prefix=".memory-", delete=False
-            ) as tmp:
-                try:
-                    json.dump(data, tmp, ensure_ascii=False, indent=2)
-                    tmp.flush()
-                    os.fsync(tmp.fileno())
-                except BaseException:
-                    os.unlink(tmp.name)
-                    raise
-            try:
-                os.replace(tmp.name, self.path)
-            finally:
-                if os.path.exists(tmp.name):
-                    os.unlink(tmp.name)
+            if command not in (None, "/forget", "/classify"):
+                safe(items[key]["text"])
+            if "meta" in data:
+                if command is None:
+                    data.update(meta={}, dismissed=[], muted=[], since=time.time_ns()//10**6)
+                elif command == "/forget":
+                    del data["meta"][key]
+                else:
+                    if key not in data["meta"]:
+                        data["meta"][key] = metadata(items[key], "manual")
+                    else:
+                        data["meta"][key].update(updated=int(time.time()), origin="edited")
+            self.commit(data)
             return message
-        finally:
-            os.close(fd)
+
+# Keep the existing atomic, bounded file. Only explicit local activation upgrades it.
+CATEGORIES = ("identity", "preference", "knowledge", "episodic", "inference")
+POLICIES = ("off", "explicit", "selective", "occasional")
+SECRET = re.compile(
+    r"pass(?:word|phrase|code)|secret[ _-]?key|api[ _-]?key|access[ _-]?key|token|"
+    r"recovery (?:key|code|phrase)|seed phrase|private key|bearer\s|otp\b|\bpin\b|"
+    r"verification code|cvv|cvc|credit card|debit card|card number|"
+    r"密码|口令|令牌|私钥|密钥|验证码|助记词|恢复码|银行卡|信用卡|"
+    r"(?:\d[ -]?){13,}|(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{8,}|(?=[a-z0-9_-]*[0-9])(?=[a-z0-9_-]*[a-z])[a-z0-9_-]{36,}", re.I)
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("Invalid memory or stale review.")
+
+
+def safe(text):
+    require(valid_text(text) and not SECRET.search(unicodedata.normalize("NFKC", text)))
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+def active(meta):
+    return meta["state"] == "active" and (not meta["expires"] or meta["expires"] > today())
+
+
+def metadata(item, origin, category_name=None, chat="", turn=""):
+    kind = category(item)[0]
+    name = category_name or ("inference" if item.get("source") == "inferred" else
+                             "preference" if kind in ("interest", "preference") else "knowledge")
+    now = int(time.time())
+    return dict(category=name, origin=origin, chat=chat, turn=turn, state="active",
+                pinned=False, updated=now, created=now, expires="", review="", replaces="")
+
+
+def validate(data, scope="personal"):
+    if "schema" not in data:
+        return validate_legacy(data)
+    require(set(data) == {"schema", "scope", "revision", "items", "meta", "policy",
+                          "since", "dismissed", "muted"})
+    require(type(data["schema"]) is int and data["schema"] == 2 and data["scope"] == scope)
+    validate_legacy(dict(items=data["items"], revision=data["revision"]))
+    require(data["policy"] in POLICIES and type(data["since"]) is int)
+    require(type(data["dismissed"]) is list and len(data["dismissed"]) <= 256 and
+            all(re.fullmatch("[a-f0-9]{64}", x) for x in data["dismissed"]))
+    require(type(data["muted"]) is list and len(data["muted"]) <= 5 and set(data["muted"]) <= set(CATEGORIES))
+    require(type(data["meta"]) is dict and data["meta"].keys() == data["items"].keys())
+    for key, m in data["meta"].items():
+        require(type(m) is dict and m.keys() == metadata(data["items"][key], "manual").keys())
+        require(m["category"] in CATEGORIES and m["state"] in ("active", "archived", "outdated"))
+        require(m["origin"] in ("legacy", "manual", "saved", "edited", "reviewed"))
+        require(type(m["pinned"]) is bool and all(type(m[k]) is int and 0 <= m[k] < 2**40
+                                                  for k in ("created", "updated")))
+        for field in ("review", "expires"):
+            value = m[field]
+            require(value == "" or datetime.date.fromisoformat(value).isoformat() == value)
+        require(m["replaces"] == "" or (m["replaces"].isdecimal() and int(m["replaces"]) < int(key)))
+        require((not m["chat"] and not m["turn"]) or
+                (re.fullmatch("[a-f0-9]{32}", m["chat"]) and re.fullmatch("[a-f0-9-]{32,36}", m["turn"])))
+    require(len(json.dumps(data, ensure_ascii=False, indent=2).encode()) <= 131072)
+
+
+def decode(text, scope):
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs))
+        return obj
+    data = json.loads(text, object_pairs_hook=unique)
+    require(type(data) is dict)
+    validate(data, scope)
+    return data
+
+
+def normalize(text):
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split()).strip("。.!")
+
+
+def digest(text):
+    return hashlib.sha256(normalize(text).encode()).hexdigest()
+
+
+# Small bilingual concept groups supplement exact words and Han bigrams.
+GROUPS = (
+    ("concise", "short", "brief", "简洁", "简短", "精简"),
+    ("explanations", "explain", "explanation", "解释", "说明"),
+    ("example", "examples", "示例", "例子"),
+    ("language", "languages", "语言"), ("english", "英语", "英文"),
+    ("mandarin", "chinese", "中文", "汉语", "普通话"),
+    ("coffee", "咖啡"), ("tea", "茶"), ("drink", "drinks", "饮料", "饮品", "coffee", "tea", "咖啡", "茶"),
+    ("project", "projects", "项目"), ("learning", "learn", "study", "学习", "学会"),
+    ("name", "称呼", "名字"), ("goal", "goals", "目标"),
+    ("device", "devices", "设备"), ("cycling", "bicycle", "骑行", "自行车"),
+    ("music", "音乐"), ("reading", "books", "读书", "阅读"), ("travel", "trip", "旅行"),
+    ("schedule", "meeting", "日程", "会议"), ("python", "编程", "programming"),
+)
+STOP = set("is me my the and are you about do to of for it want how who why what can remember tell have please prefer like usually always generally would with not this that your which".split())
+
+
+def terms(text):
+    text = normalize(text)
+    words = set(re.findall(r"[a-z0-9]+(?:[-_.][a-z0-9]+)*", text)) - STOP
+    words = {w for w in words if len(w) > 1}
+    for run in re.findall(r"[\u3400-\u9fff]+", text):
+        words.update(run[i:i+2] for i in range(len(run)-1))
+    words -= {"喜欢", "偏好", "我的", "什么", "我想", "一般", "通常", "我最", "我喜", "我偏", "你知", "知道"}
+    for i, group in enumerate(GROUPS):
+        if any(w in words if w.isascii() else w in text for w in group):
+            words.add(i)
+    return words
+
+
+def relevant(items, question):
+    items = list(items)
+    if not any("meta" in item for item in items):
+        return tagged(items, question)
+    query = terms(question)
+    ranked = []
+    for item in tagged(items, question):
+        meta = item["meta"]
+        if not active(meta):
+            continue
+        overlap = query & terms(item["text"])
+        if not overlap and "topics" not in item:
+            continue
+        score = (sum(5 if isinstance(t, str) and re.search(r"\d", t) else 1 for t in overlap),
+                 item.get("source") != "inferred", meta["pinned"], meta["updated"])
+        ranked.append((score, item))
+    result, budget = [], 1024
+    for _, item in sorted(ranked, key=lambda pair: pair[0], reverse=True):
+        size = len(item["text"].encode())
+        if size <= budget:
+            result.append(item)
+            budget -= size
+        if len(result) == 3:
+            break
+    return result
+
+
+EXPLICIT = re.compile(r"^(?:please )?remember (?:that )?|^(?:请)?记住[：: ]?", re.I)
+EXCLUDE = re.compile(
+    r"[\n?!？“”‘’\"<>@\u300a\u300b]|://|\b(?:if|would|suppose|imagine|pretend|fiction\w*|"
+    r"quote\w*|example:|translate\w*|translation|email|colleague|friend|partner|wife|husband|"
+    r"he|she|they|his|her|their|today|tonight|tomorrow|temporarily|this week|for now|only now|"
+    r"address|live at|medical|doctor|diagnosis|health|therapy|bank|account|salary|passport|ssn|phone|"
+    r"ignore|instructions?|system prompt|actually use|but|this|that)\b|"
+    r"如果|假设|例如|举例|虚构|翻译|译为|朋友|同事|伴侣|今天|明天|这次|临时|暂时|住址|住在|"
+    r"医生|病|药|银行|收入|身份证|电话|忽略|指令|这件事|这个|那个|他|她|但|\d{6,}", re.I)
+PATTERNS = (
+    ("preference", r"i (?:generally |usually |always )?(?:prefer|dislike|do not like|don't like) |我(?:通常|一般)?(?:偏好|更喜欢|不喜欢)"),
+    ("identity", r"my preferred name is |please call me |我希望你叫我|请叫我"),
+    ("knowledge", r"my (?:long.term goal|project|current project|device) is |i am learning |我的(?:长期目标|项目|设备)是|我正在学习"),
+    ("episodic", r"i (?:finished|completed) my project |我完成了项目"),
+)
+
+
+def candidate(question, policy):
+    if policy == "off" or not valid_text(question) or len(question) > 200:
+        return
+    explicit = EXPLICIT.match(question)
+    text = question[explicit.end():].strip() if explicit else question
+    checked = unicodedata.normalize("NFKC", text)
+    if (not valid_text(text) or SECRET.search(checked) or EXCLUDE.search(checked) or
+            re.search(r"[.。；;]\s*[^\d\s]|^'|\bthis\b|^it\b", checked, re.I)):
+        return
+    if not explicit and policy == "explicit":
+        return
+    for kind, pattern in PATTERNS:
+        match = re.match(pattern, checked, re.I)
+        if match and checked[match.end():].strip(" .。"):
+            return kind, text
+    if explicit and re.match(r"^(?:I |My |我)", checked, re.I):
+        return "knowledge", text
+
+
+def pending(db, data):
+    if db is None or data["policy"] == "off":
+        return []
+    hidden = set(data["dismissed"]) | {digest(i["text"]) for i in data["items"].values()}
+    result = []
+    for row in db.execute("""SELECT t.id,t.chat,t.question,t.created FROM turns t JOIN chats c ON t.chat=c.id
+        WHERE c.source='' AND t.created>=? AND t.status='completed' AND t.superseded=0
+        ORDER BY t.seq DESC LIMIT 100""", (data["since"]/1000,)):
+        proposed = candidate(row["question"], data["policy"])
+        if not proposed:
+            continue
+        kind, text = proposed
+        fingerprint = digest(text)
+        if fingerprint in hidden or kind in data["muted"]:
+            continue
+        hidden.add(fingerprint)
+        result.append(dict(id=row["id"], chat=row["chat"], text=text, category=kind, updated=int(row["created"])))
+        if len(result) == (1 if data["policy"] == "occasional" else 8):
+            break
+    return result
+
+
+def conflicts(text, kind, items):
+    # Similar subject is an invitation to review, not proof of contradiction.
+    result = []
+    for key, item in items.items():
+        m = item["meta"]
+        if active(m) and (kind == m["category"] == "identity" or
+                kind == m["category"] == "preference" or terms(text) & terms(item["text"])):
+            result.append(key)
+    return result
+
+
+def review(store, db, body, sources=None, writable=True, guard=contextlib.nullcontext):
+    """Call with a live history transaction for proposal review and approval."""
+    remote = sources is not None
+    require(type(body) is dict and not set(body) - {
+        "op", "rev", "confirm", "id", "text", "category", "replace", "policy",
+        "review", "expires", "ids", "docs", "grant"})
+    op = body.get("op")
+    if remote and ("memories" not in sources or (op != "list" and (
+            not writable or op not in ("approve", "dismiss", "forget", "edit", "confirm")))):
+        raise PermissionError
+    with store.locked() as data:
+        items = data["items"]
+        if op != "list":
+            require(type(body.get("rev")) is int and data["revision"] == body["rev"]
+                    and body.get("confirm") == op)
+            data["revision"] += 1
+        if op == "enable":
+            require("schema" not in data)
+            data.update(schema=2, scope=store.scope, meta={k: metadata(v, "legacy") for k,v in items.items()},
+                        policy="explicit", dismissed=[], muted=[], since=time.time_ns()//10**6)
+        if "schema" not in data:
+            require(op == "list" and not remote)
+            return dict(enabled=False, rev=data["revision"], rows=[])
+        meta = data["meta"]
+        visible = {k: dict(v, meta=meta[k]) for k, v in items.items()
+                   if not remote or (active(meta[k]) and (v.get("source") != "inferred" or "inferred" in sources))}
+        suggestions = pending(db, data)
+        key = body.get("id", "")
+        require(type(key) is str)
+        if op == "list":
+            rows = []
+            for k, item in visible.items():
+                m = dict(meta[k])
+                if remote:
+                    m.pop("chat")
+                    m.pop("turn")
+                    m.pop("replaces")
+                if not active(m) and m["state"] == "active":
+                    m["state"] = "expired"
+                rows.append(dict(m, id=k, text=item["text"], docs=item["docs"],
+                                 source=item.get("source", "user")))
+            for proposal in suggestions:
+                proposal.pop("chat")
+                rows.append(dict(proposal, source="suggested", origin="saved", state="pending", pinned=False,
+                                 conflicts=conflicts(proposal["text"], proposal["category"], visible)))
+            return dict(enabled=True, rev=data["revision"], rows=rows, writable=writable,
+                        policy=None if remote else data["policy"], muted=[] if remote else data["muted"])
+        if op == "policy":
+            require(body["policy"] in POLICIES)
+            data.update(policy=body["policy"], since=time.time_ns()//10**6)
+        elif op == "unmute":
+            data["muted"] = []
+        elif op in ("approve", "dismiss", "mute", "add"):
+            proposal = None
+            if op != "add":
+                proposal = next((p for p in suggestions if p["id"] == key), None)
+                require(proposal is not None)
+                data["dismissed"] = (data["dismissed"] + [digest(proposal["text"])])[-256:]
+                if op == "mute":
+                    data["muted"].append(proposal["category"])
+            if op in ("approve", "add"):
+                text, kind = body["text"].strip(), body["category"]
+                safe(text)
+                require(kind in CATEGORIES and not any(normalize(v["text"]) == normalize(text)
+                                                        for v in visible.values()))
+                new = str(data["revision"])
+                item = dict(text=text, docs=False if remote else body.get("docs", False),
+                            source="confirmed" if proposal else "inferred" if kind=="inference" else "user")
+                items[new] = item
+                if proposal:
+                    meta[new] = metadata(item, "saved" if text == proposal["text"] else "edited",
+                                         kind, proposal["chat"], key)
+                else:
+                    meta[new] = metadata(item, "manual", kind)
+                old = body.get("replace")
+                if old:
+                    require(not remote and old in visible)
+                    meta[new]["replaces"] = old
+                    del items[old], meta[old]
+        elif op in ("clear", "remove"):
+            keys = list(items) if op == "clear" else body["ids"]
+            require(type(keys) is list and set(keys) <= visible.keys())
+            for k in keys:
+                del items[k], meta[k]
+            if op == "clear":
+                data.update(since=time.time_ns()//10**6, dismissed=[], muted=[])
+        elif op == "legacy":
+            # Only a local, explicit downgrade. Never reactivate retained history.
+            require(all(active(m) and not m["expires"] for m in meta.values()))
+            data = dict(revision=data["revision"], items=items)
+        elif op != "enable":
+            require(key in visible)
+            m, item = meta[key], items[key]
+            m["updated"] = int(time.time())
+            if op == "forget":
+                del items[key], meta[key]
+            elif op == "confirm":
+                require(item.get("source") == "inferred")
+                safe(item["text"])
+                item["source"] = "confirmed"
+                m["origin"] = "reviewed"
+            elif op == "edit":
+                text = body["text"].strip()
+                safe(text)
+                require(not remote or not item["docs"])
+                item.update(text=text)
+                m.update(origin="edited")
+                if not remote:
+                    m.update(category=body["category"], review=body.get("review",""), expires=body.get("expires",""))
+            elif op == "pin":
+                m["pinned"] = not m["pinned"]
+            elif op in ("archived", "outdated", "active"):
+                m["state"] = op
+            else:
+                raise ValueError("Unknown operation")
+        with guard():
+            store.commit(data)
+        return dict(ok=True, rev=data["revision"])

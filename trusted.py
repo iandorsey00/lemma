@@ -186,6 +186,33 @@ class Trusted:
             self.nonces[nonce] = now + 60
             return {"nonce":nonce}
 
+    def memory_review(self, generation, data):
+        from history import review_memory
+        if type(data) is not dict:
+            raise Rejected()
+        with self.registry.locked() as state:
+            history, sources, revision = expected = grant(state, generation)
+            permissions = state["browser"].get("memory", [])
+            if "read" not in permissions or "memories" not in sources:
+                raise Rejected()
+            if data.get("op") != "list" and data.get("grant") != revision:
+                raise Rejected(409)
+
+        @contextmanager
+        def guard():
+            with self.registry.locked() as state:
+                if (self.ended.is_set() or grant(state, generation) != expected or
+                        state["browser"].get("memory", []) != permissions):
+                    raise Rejected()
+                yield
+        try:
+            result = review_memory(self.registry.root, "personal", data, sources,
+                                   "write" in permissions, guard, "read" in history)
+            with guard():
+                return dict(result, grant=revision)
+        except (ValueError, TypeError, KeyError, RuntimeError, OSError):
+            raise Rejected(409) from None
+
     def continuity(self, generation, path, data):
         # Lazy loading preserves startup under the historical packager.
         from history import Store, Temporary
@@ -224,7 +251,7 @@ class Trusted:
         with self.lock:
             if self.nonces.pop(nonce, 0) <= time.monotonic() or self.ended.is_set():
                 raise Rejected(401)
-        if path not in ("/history","/live","/pair","/resume","/context","/chat","/end","/software","/cancel","/channel","/updates","/restore","/install"):
+        if path not in ("/memory","/history","/live","/pair","/resume","/context","/chat","/end","/software","/cancel","/channel","/updates","/restore","/install"):
             raise Rejected(404)
         if path != "/pair":
             generation = self.registry.check(key)
@@ -240,6 +267,8 @@ class Trusted:
             return {"ended":True}
         if self.registry.check(key) != generation:
             raise Rejected(401)
+        if path == "/memory":
+            return self.memory_review(generation, data)
         if path in ("/live", "/history"):
             return self.continuity(generation, path, data)
         if path == "/resume":
@@ -247,7 +276,10 @@ class Trusted:
             modes, _ = self.registry.access(generation)
             if modes:
                 result["access"] = modes
-            rights = self.registry.history_grant(generation)[0]
+            with self.registry.locked() as state:
+                rights = grant(state, generation)[0]
+                if "memories" in modes and "read" in state["browser"].get("memory", []):
+                    result["memory"] = True
             if rights and not result.get("legacyPackage"):
                 result["history"] = rights
             return result
@@ -258,12 +290,12 @@ class Trusted:
                 if type(data) is not dict or set(data) != {"mode", "text"}:
                     raise Rejected()
                 mode = data["mode"]
-                grant = self.registry.access(generation)
-                if mode not in grant[0]:
+                context_grant = self.registry.access(generation)
+                if mode not in context_grant[0]:
                     raise Rejected()
                 question = ChatEndpoint.question({"action": "chat", "text": data["text"]})
                 reply = context_answer(self.registry.root, mode, question)
-                if self.registry.access(generation) != grant:
+                if self.registry.access(generation) != context_grant:
                     raise Rejected()
             elif path in ("/software", "/cancel", "/channel", "/updates", "/restore", "/install"):
                 try:

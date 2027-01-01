@@ -266,6 +266,8 @@ def chat(system, payload, schema=None):
         ctx = plan.context if plan else (8192 if ACTIVE_MODEL.get() == CHAT_MODEL else 16384)
         fitted = fit_context(system, payload, ctx)
         if stream:
+            stream.memory_ids = [m["memory_id"] for m in fitted.get("saved_memories", [])
+                                 if "memory_id" in m]
             stream.count = len(fitted.get("evidence", ()))
         if "evidence" in payload:
             payload["evidence"][:] = fitted["evidence"]
@@ -762,7 +764,7 @@ def interaction(fd, args):
             with streaming_turn(not args.no_stream, args.timings) as stream:
                 if research:
                     last_sources.clear()
-                    shared = records(saved, research=True)
+                    shared = records(relevant(saved, q) if saved and "meta" in saved[0] else saved, research=True)
                     reply = answer(
                         get_index(), q, history, args.brief, last_sources, shared
                     )

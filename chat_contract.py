@@ -59,9 +59,11 @@ def local_chat(scope):
     return ChatEndpoint(respond)
 
 
-def matching_memories(question, inferred):
-    items = memory.Memory("personal").load()["items"].values()
+def matching_memories(question, inferred, scope="personal"):
+    items = memory.Memory(scope).load()["items"].values()
     eligible = [item for item in items if (item.get("source") == "inferred") == inferred]
+    if eligible and "meta" in eligible[0]:
+        return memory.records(memory.relevant(eligible, question))
     # Explicit topics gate tagged entries. Legacy entries need a content match.
     tagged = memory.relevant([item for item in eligible if "topics" in item], question)
     legacy = [item for item in eligible if "topics" not in item]
