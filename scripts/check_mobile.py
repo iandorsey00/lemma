@@ -8,6 +8,7 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright
+from browser_fixture import dispatch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -40,17 +41,14 @@ def exercise(browser, cn, screenshots, before=False, desktop=False):
                 text="可能喜欢安静的阅读空间。" if cn else "May prefer quiet places to read.",updated=1780315200)
     def handle(route):
         req=route.request
-        assert req.url.startswith("https://fixture.invalid/")
-        path=req.url.split(".invalid")[1]
-        requests.append(path)
-        if path in assets:
-            body,mime=assets[path]
-            return route.fulfill(body=body,content_type=mime)
-        if path in ("/","/app.js","/style.css"):
-            name="trusted_phone/"+(path[1:] or ("zh-Hans/" if cn else "")+"index.html")
-            data = (subprocess.check_output(["git","show",BEFORE+":"+name],cwd=ROOT) if before
-                    else (ROOT/name).read_bytes())
-            return route.fulfill(body=data, content_type={"/":"text/html","/app.js":"text/javascript","/style.css":"text/css"}[path])
+        def read(file):
+            if before:
+                return subprocess.check_output(["git","show",BEFORE+":"+str(file)],cwd=ROOT)
+            return (ROOT/file).read_bytes()
+        requests.append(req.url.split(".invalid")[-1])
+        path=dispatch(route,"https://fixture.invalid", "zh-Hans" if cn else "",read=read)
+        if path is None:
+            return
         if path=="/challenge":
             return route.fulfill(json={"nonce":"fixture"})
         body=req.post_data_json

@@ -1,5 +1,7 @@
 # Independent verification handoff
 
+**Pairing gate** · Run the [independent storage probe and physical Safari checks](PAIRING-CHECK.md) on the proposed correction. The integration and recovery commands below pin the preceding baseline until a newly reviewed application head is coordinated with the recovery kit.
+
 ## Codex Studio
 
 Use a disposable standard account, installed Xcode, Git, OpenSSH, Python 3.12, Node 22 and a full clone. Review both draft SHAs first. Run the following in zsh. Stop if a head differs from the owner's review. No installation, policy activation, live models, production credentials, private files or network configuration changes. Browser checks require preinstalled Python Playwright and Chromium. Replace the browser path if needed.

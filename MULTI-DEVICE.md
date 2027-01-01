@@ -2,6 +2,10 @@
 
 Only the installed private Personal worker supports this. The one-session foreground demo remains separate. Keep both the Mac application and worker current before adding a second browser. Each macOS account owns its registry, pairing codes, grants, histories and recovery jobs. A device here means a browser profile with a nonexportable signing key. Two profiles on one computer can be separate devices. A copied or shared key cannot identify different hardware.
 
+## Safari release hold
+
+Complete the [WebKit investigation and physical Safari checks](PAIRING-CHECK.md) before rollout. Use a regular profile with website data enabled. If pairing is interrupted, use **Check this browser** before requesting another code. Inspect the Mac's device list and revoke orphaned identities before replacing them.
+
 ## Owner workflow
 
 1. On the server Mac, open Personal → Remote access. Enter a short distinct label and choose **Create code**. Keep the code private. Each new code cancels the last unused code. It expires after five minutes or five attempts. Up to eight active pairings are allowed.

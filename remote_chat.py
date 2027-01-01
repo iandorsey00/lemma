@@ -108,7 +108,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; manifest-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        policy = ("default-src 'none'; connect-src 'self'; manifest-src 'self'; "
+                  "script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; "
+                  "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        if self.path == "/pairing.js":
+            policy = "default-src 'none'; connect-src 'none'"
+        self.send_header("Content-Security-Policy", policy)
         self.end_headers()
         self.wfile.write(body)
 

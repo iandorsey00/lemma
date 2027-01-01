@@ -10,3 +10,4 @@ remote_service
 trusted
 web_release
 history
+pairing_worker

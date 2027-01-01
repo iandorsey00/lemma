@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; child-src blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Key storage check · 密钥存储检查</title>
+<style>
+:root{color-scheme:light dark;font:17px/1.5 system-ui}
+body{max-width:36rem;margin:auto;padding:1rem}h1{font-size:1.4rem}
+button,select{font:inherit;min-height:44px;margin:.3rem;padding:.4rem;border-radius:.6rem;max-width:100%}
+output{display:block;font-weight:bold}pre{white-space:pre-wrap}
+</style>
+<h1>Key storage check · 密钥存储检查</h1>
+<p>Use a disposable HTTPS origin or localhost. No pairing, codes or network requests. Test one mode, reload, then check the saved key. Remove the test data afterwards.</p>
+<p lang="zh-Hans">请使用独立的 HTTPS 测试站点或本机地址。无需配对，不发送网络请求。测试后重新加载，检查密钥，再删除测试数据。</p>
+<label>Execution · 执行方式
+<select id="execution"><option value="worker">Worker · 工作线程</option><option value="page">Page · 页面线程</option></select></label>
+<p>Page mode can freeze this tab. Even worker mode can stall browser internals. Close the test tab if the counter stops.</p>
+<p lang="zh-Hans">页面模式可能卡住，工作线程也可能受浏览器内部阻塞影响。计数停止时请关闭测试标签页。</p>
+<button id="original">Original pair · 原密钥对</button>
+<button id="point">Private key + public bytes · 私钥与公钥字节</button>
+<button id="read">Check after reload · 重新加载后检查</button>
+<button id="remove">Remove test data · 清除测试数据</button>
+<p>UI seconds · 页面计时 <span id="tick">0</span></p>
+<output id="status" role="status">Ready · 就绪</output>
+<pre id="steps"></pre>
+<script>
+'use strict';
+const get=id=>document.getElementById(id);
+setInterval(()=>get('tick').textContent=Number(get('tick').textContent)+1,1000);
+// This database is unrelated to Lemma. Only fixed progress labels leave the test.
+async function probe(mode,report){
+  const database='disposable-p256-storage-probe-v1';
+  function request(req){
+    return new Promise((resolve,reject)=>{
+      req.onerror=req.onblocked=()=>reject();
+      req.onsuccess=()=>resolve(req.result);
+    });
+  }
+  async function access(slot,value){
+    const req=indexedDB.open(database,1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('probe');
+    const db=await request(req);
+    try{
+      return await new Promise((resolve,reject)=>{
+        const tx=db.transaction('probe',value?'readwrite':'readonly');
+        const store=tx.objectStore('probe');
+        tx.onabort=()=>reject();
+        const op=value?store.put(value,slot):store.get(slot);
+        if(value)report(slot+'-put-returned');
+        tx.oncomplete=()=>resolve(op.result);
+      });
+    }finally{db.close()}
+  }
+  try{
+    if(mode==='remove'){
+      report('delete');
+      await request(indexedDB.deleteDatabase(database));
+    }else{
+      const algorithm={name:'ECDSA',namedCurve:'P-256'};
+      const sign={name:'ECDSA',hash:'SHA-256'};
+      if(mode!=='read'){
+        report('string');
+        await access('control','ok');
+        if(await access('control')!=='ok')throw Error();
+        report('generate');
+        const pair=await crypto.subtle.generateKey(algorithm,false,['sign','verify']);
+        if(pair.privateKey.extractable)throw Error();
+        const record=mode==='original'?pair:{
+          privateKey:pair.privateKey,publicBytes:await crypto.subtle.exportKey('raw',pair.publicKey)};
+        report('key-put');
+        await new Promise(resolve=>setTimeout(resolve,250)); // let the observer paint
+        await access('key',record);
+        report('committed');
+      }
+      report('read');
+      const pair=await access('key');
+      if(!pair)return report('empty');
+      if(pair.privateKey.extractable!==false)throw Error();
+      const pub=pair.publicKey??await crypto.subtle.importKey('raw',pair.publicBytes,algorithm,false,['verify']);
+      report(pair.publicBytes?'prove-point':'prove-original');
+      const data=crypto.getRandomValues(new Uint8Array(32));
+      const proof=await crypto.subtle.sign(sign,pair.privateKey,data);
+      if(!await crypto.subtle.verify(sign,pub,proof,data))throw Error();
+    }
+    report('pass');
+  }catch{report('fail')}
+}
+let run=0;
+function start(mode){
+  const current=++run, buttons=document.querySelectorAll('button,select');
+  for(const element of buttons)element.disabled=true;
+  get('steps').textContent='';
+  let worker,url;
+  const timer=setTimeout(()=>report('timeout'),12000);
+  function report(step){
+    if(current!==run)return;
+    get('steps').textContent+=step+'\n';
+    const labels={pass:'Passed · 通过',fail:'Failed · 失败',timeout:'Timed out · 超时',empty:'No saved key · 未找到密钥'};
+    get('status').textContent=labels[step]||'Testing · 检查中';
+    if(!labels[step])return;
+    run++;
+    clearTimeout(timer);
+    worker?.terminate();
+    if(url)URL.revokeObjectURL(url);
+    for(const element of buttons)element.disabled=false;
+  }
+  if(!isSecureContext)return report('fail');
+  if(get('execution').value==='page')return probe(mode,report);
+  try{
+    report('worker');
+    const script='('+probe.toString()+')('+JSON.stringify(mode)+',s=>postMessage(s))';
+    url=URL.createObjectURL(new Blob([script],{type:'text/javascript'}));
+    worker=new Worker(url);
+    worker.onerror=e=>{e.preventDefault();report('worker-error');report('fail')};
+    worker.onmessage=e=>report(e.data);
+  }catch{report('worker-start');report('fail')}
+}
+for(const button of document.querySelectorAll('button'))button.onclick=()=>start(button.id);
+</script>
+</html>

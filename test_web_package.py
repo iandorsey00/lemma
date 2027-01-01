@@ -45,6 +45,16 @@ class WebPackageTests(unittest.TestCase):
             shutil.copyfile(web_release.ROOT / relative, dest)
         return repo
 
+    def test_bootstrap_packages_the_key_worker(self):
+        # 0.7.3's fixed asset list still accepts declared Python modules.
+        from unittest.mock import patch
+        assets = tuple(a for a in web_release.ASSETS if a.startswith(("trusted_phone/", "scripts/", "personality")))
+        with patch.object(web_release, "ASSETS", assets):
+            web_release.package(web_release.ROOT, self.candidate, self.key, self.key)
+        self.check()
+        self.assertEqual((self.candidate/"pairing_worker.py").read_bytes(),
+                         (web_release.ROOT/"pairing_worker.py").read_bytes())
+
     def test_candidate_declares_new_dependency(self):
         repo = self.candidate_repo()
         (repo / "new_module.py").write_text("VALUE = 1")

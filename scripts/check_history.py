@@ -9,6 +9,7 @@ import tempfile
 import time
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright
+from browser_fixture import dispatch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -42,16 +43,13 @@ def run(browser, locale, root):
     session = Trusted("demo", ORIGIN, "Demo", None, registry)
     desktop = history.Store(root, "personal")
     china = locale == "zh-Hans"
-    assets = ROOT/"trusted_phone"
+
 
     def handle(route):
         request = route.request
-        assert request.url.startswith(ORIGIN+"/")
-        path = request.url[len(ORIGIN):]
-        if path == "/":
-            return route.fulfill(path=assets/locale/"index.html")
-        if path in ("/app.js", "/style.css"):
-            return route.fulfill(path=assets/path[1:])
+        path = dispatch(route, ORIGIN, locale)
+        if path is None:
+            return
         if path == "/challenge":
             return route.fulfill(json=session.challenge())
         headers = request.headers
@@ -82,6 +80,10 @@ def run(browser, locale, root):
     page.route("**/*", handle)
     with patch("trusted.verify", verify), patch.object(history.model, "chat", side_effect=answer) as chat:
         page.goto(ORIGIN)
+        assert page.evaluate("""async()=>Promise.all(['/app.webmanifest','/touch.png',
+            '/unknown.png','/pair','/resume','/app.js?unknown'].map(async p=>(await fetch(p)).status))""") == [
+                200,200,404,404,404,404]
+        assert page.evaluate("""async()=>(await fetch('/resume',{method:'POST',body:'{}'})).status""")==401
         page.fill("#code", registry.invite())
         page.click("#pair button")
         page.wait_for_selector("#chat")
