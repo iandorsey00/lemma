@@ -300,7 +300,7 @@ struct MemoryView: View {
     let panel = NSSavePanel()
     panel.nameFieldStringValue = "Approved.txt"
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    let lines = shown.filter { $0.state == "active" && $0.source != "inferred" }.map { $0.text }
+    let lines = shown.filter { $0.state == "active" && $0.source != "inferred" && $0.category != "inference" }.map { $0.text }
     do { try lines.joined(separator:"\n").write(to:url, atomically:true, encoding:.utf8) }
     catch { notice = tr("Export failed", "导出失败") }
   }

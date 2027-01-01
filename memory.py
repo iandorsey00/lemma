@@ -98,10 +98,14 @@ def tagged(items, question):
     )]
 
 
-def records(items, research=False):
+def tentative(item):
+    return item.get("source") == "inferred" or item.get("meta", {}).get("category") == "inference"
+
+
+def records(items, research=False, *, inferred=False):
     result = []
     for item in items:
-        if research and not item["docs"]:
+        if (research and not item["docs"]) or (not inferred and tentative(item)):
             continue
         if "meta" in item and not active(item["meta"]):
             continue
@@ -186,6 +190,7 @@ class Memory:
 
     def commit(self, data):
         validate(data, self.scope)
+        restrict(data)
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", dir=self.root, prefix=".memory-", delete=False
         ) as tmp:
@@ -245,7 +250,8 @@ class Memory:
                 else:
                     items[key]["text"] = text.strip()
                     # An explicit correction replaces the old assertion but retains the topic filter.
-                    items[key].pop("source", None)
+                    if items[key].get("source") != "inferred":
+                        items[key].pop("source", None)
                     message = f"Updated {key}. Sharing unchanged."
             if command not in (None, "/forget") and not valid_text(items[key]["text"]):
                 raise ValueError("Enter one printable line of 1–512 UTF-8 bytes.")
@@ -329,6 +335,17 @@ def validate(data, scope="personal"):
     require(len(json.dumps(data, ensure_ascii=False, indent=2).encode()) <= 131072)
 
 
+def restrict(data):
+    """Join the two restriction signals after validation, including older v2 files.
+
+    source carries verification for legacy readers. Category can tighten it.
+    Only the explicit confirm operation may release a tentative record.
+    """
+    for key, meta in data.get("meta", {}).items():
+        if meta["category"] == "inference":
+            data["items"][key]["source"] = "inferred"
+
+
 def decode(text, scope):
     def unique(pairs):
         obj = dict(pairs)
@@ -337,6 +354,7 @@ def decode(text, scope):
     data = json.loads(text, object_pairs_hook=unique)
     require(type(data) is dict)
     validate(data, scope)
+    restrict(data)
     return data
 
 
@@ -378,8 +396,8 @@ def terms(text):
     return words
 
 
-def relevant(items, question):
-    items = list(items)
+def relevant(items, question, *, inferred=False):
+    items = [item for item in items if inferred or not tentative(item)]
     if not any("meta" in item for item in items):
         return tagged(items, question)
     query = terms(question)
@@ -555,7 +573,9 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
                                                         for v in visible.values()))
                 new = str(data["revision"])
                 item = dict(text=text, docs=False if remote else body.get("docs", False),
-                            source="confirmed" if proposal else "inferred" if kind=="inference" else "user")
+                            source="inferred" if kind=="inference" else "confirmed" if proposal else "user")
+                if remote and kind == "inference" and "inferred" not in sources:
+                    raise PermissionError
                 items[new] = item
                 if proposal:
                     meta[new] = metadata(item, "saved" if text == proposal["text"] else "edited",
@@ -565,6 +585,8 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
                 old = body.get("replace")
                 if old:
                     require(not remote and old in visible)
+                    if items[old].get("source") == "inferred":
+                        item["source"] = "inferred"
                     meta[new]["replaces"] = old
                     suppress(old)
                     del items[old], meta[old]
@@ -591,11 +613,13 @@ def review(store, db, body, sources=None, writable=True, guard=contextlib.nullco
                 require(item.get("source") == "inferred")
                 safe(item["text"])
                 item["source"] = "confirmed"
+                if m["category"] == "inference":
+                    m["category"] = "knowledge"
                 m["origin"] = "reviewed"
             elif op == "edit":
                 text = body["text"].strip()
                 safe(text)
-                require(not remote or not item["docs"])
+                require(not remote or (not item["docs"] and body.get("category", m["category"]) == m["category"]))
                 suppress(key)
                 item.update(text=text)
                 m.update(origin="edited")

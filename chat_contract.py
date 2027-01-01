@@ -61,11 +61,11 @@ def local_chat(scope):
 
 def matching_memories(question, inferred, scope="personal"):
     items = memory.Memory(scope).load()["items"].values()
-    eligible = [item for item in items if (item.get("source") == "inferred") == inferred]
+    eligible = [item for item in items if memory.tentative(item) == inferred]
     if eligible and "meta" in eligible[0]:
-        return memory.records(memory.relevant(eligible, question))
+        return memory.records(memory.relevant(eligible, question, inferred=inferred), inferred=inferred)
     # Explicit topics gate tagged entries. Legacy entries need a content match.
-    tagged = memory.relevant([item for item in eligible if "topics" in item], question)
+    tagged = memory.relevant([item for item in eligible if "topics" in item], question, inferred=inferred)
     legacy = [item for item in eligible if "topics" not in item]
     terms = re.findall(r"\w+", question.casefold())
     query = " ".join(w for w in terms if w not in {
@@ -75,7 +75,7 @@ def matching_memories(question, inferred, scope="personal"):
     if query and len(query.encode()) <= 1000:
         passages = [Passage("", str(i), item["text"]) for i, item in enumerate(legacy)]
         tagged.extend(legacy[int(p.location)] for p in Index(passages).rank(query, 3))
-    return memory.records(tagged[:3])
+    return memory.records(tagged[:3], inferred=inferred)
 
 
 def library(root, mode):

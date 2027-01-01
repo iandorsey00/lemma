@@ -65,3 +65,9 @@ HOME="$sandbox" python3 -B scripts/check_history.py "/Applications/Chromium.app/
 ~~~
 
 In a disposable signed-in Mac account and paired Safari, verify both languages, a Work-only example, a translation request, a tentative inference, a contradiction with both choices, expiry, pinning, a rejected prompt, an interrupted approval and simultaneous edits. Withdraw grants while a confirmation is open. Delete the source before and after approval. Try retrieval with and without grants. Check temporary cleanup and model choice. Exercise encrypted staging, failure recovery and format downgrade in the separate recovery draft. Report only revision, pass counts, time, memory pressure and redacted failure classes.
+
+### Inference privacy retest
+
+Verification travels in the legacy source field. Origin records provenance. An Inference category always restricts verification to inferred, including during import and on reading conflicting older files. The next successful write persists the conservative interpretation. Changing category, correcting text or replacing a tentative item preserves that restriction. Only **Confirm as fact** promotes it and moves an Inference category to Knowledge. Ordinary prompts and approved exports exclude tentative records. Use the separate inferred source to retrieve them.
+
+Run both corrected clients together. Older advanced builds can ignore the category restriction on historical files. Close stale sessions, verify a backup and review affected items locally before restoring any remote grants. Previously exported copies and text already delivered to a client cannot be recalled.
