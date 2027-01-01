@@ -53,9 +53,6 @@ def exercise(browser, cn, screenshots, before=False):
         if path=="/challenge":
             return route.fulfill(json={"nonce":"fixture"})
         body=req.post_data_json
-        if path=="/pair" and body["code"]=="0000000000":
-            assert "replace" not in body
-            return route.fulfill(status=409,json={})
         if path in ("/resume","/pair"):
             return route.fulfill(json=grant)
         if path=="/history":
@@ -81,11 +78,6 @@ def exercise(browser, cn, screenshots, before=False):
     page.wait_for_selector("#pair")
     stats={"language":locale, "interactive_ms":round((time.perf_counter()-start)*1000),
            "load_ms":page.evaluate("Math.round(performance.getEntriesByType('navigation')[0].duration)")}
-    if not before:
-        page.fill("#code","0000000000")
-        page.click("#pair button")
-        page.wait_for_function("el('status').textContent.includes('保留') || el('status').textContent.includes('kept')")
-        assert page.evaluate("async()=>!(await stored()) && !(await stored(undefined,'pending'))")
     page.fill("#code","0123456789")
     page.click("#pair button")
     page.wait_for_selector("#chat")

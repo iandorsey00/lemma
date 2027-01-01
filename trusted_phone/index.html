@@ -26,8 +26,8 @@
 <main>
 <section id="pairing" hidden>
 <h1>Pair with your Mac</h1>
-<p>Enter the 10 digits shown in Terminal. Use regular Safari. This browser stays trusted for up to 180 days, or until revoked.</p>
-<p class="caution">A Home Screen app can have separate storage. This Mac trusts one browser at a time. Keep using Safari to keep its pairing.</p>
+<p>Enter the 10 digits from Remote access on your Mac. This browser stays trusted for up to 180 days, or until revoked.</p>
+<p class="caution">Safari and Home Screen can have separate storage. Pair each new browser separately. Other devices keep their own permissions.</p>
 <form id="pair"><label for="code">One-time code</label>
 <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="10" pattern="[0-9]{10}" required>
 <button>Connect</button></form>
@@ -67,6 +67,7 @@
 <button id="modelSettings" class="quiet">Model preferences</button>
 <h3>Connection and privacy</h3>
 <small id="note">Lemma · Private connection</small>
+<p id="device"></p>
 <button id="end" hidden>Forget browser</button>
 <p><a href="https://github.com/iandorsey00/lemma" target="_blank" rel="noreferrer noopener">Lemma ↗ GitHub</a></p>
 </dialog>

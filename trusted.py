@@ -1,4 +1,4 @@
-"""Personal chat for one revocable browser. No reusable bearer tokens."""
+"""Personal chat for independently revocable devices. No reusable bearer tokens."""
 import base64
 import fcntl
 import hashlib
@@ -12,10 +12,11 @@ import subprocess
 import tempfile
 import threading
 import time
+import weakref
 from contextlib import contextmanager
 
 from chat_contract import CAPABILITIES, ChatEndpoint, context_answer
-from web_release import Offer, grant as update_grant
+from web_release import Offer, devices, device_for, grant as update_grant
 from remote_chat import Rejected, Handler, unique
 
 ROOT = Path(__file__).resolve().parent
@@ -23,11 +24,21 @@ HISTORY_RIGHTS = ("read", "write", "organize", "delete", "export")
 MAX_AGE = 180 * 86400
 
 
+def display_name(name):
+    if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.strip()) <= 40:
+        raise ValueError("Use a short device label")
+    return name.strip()
+
+
+def active_devices(state):
+    return [d for d in devices(state) if d["until"] > time.time()]
+
+
 class Registry:
     def __init__(self, root):
         self.root = root
         self.path = root / "trust.json"
-        self.temporary = None
+        self.temporary = weakref.WeakValueDictionary()
 
     @contextmanager
     def locked(self, write=False):
@@ -55,48 +66,87 @@ class Registry:
         finally:
             os.close(fd)
 
-    def invite(self):
+    def invite(self, name=None):
         code = f"{secrets.randbelow(10**10):010d}"
         with self.locked(True) as state:
+            current = active_devices(state)
+            if len(current) >= 8:
+                raise ValueError("Revoke a device first")
+            used = {d.get("name","Browser 1").casefold() for d in current}
+            if name is None:
+                name = next(f"Browser {i}" for i in range(1,10) if f"browser {i}" not in used)
+            name = display_name(name)
+            if name.casefold() in used:
+                raise ValueError("Choose a distinct device label")
             state["invite"] = dict(digest=hashlib.sha256(code.encode()).hexdigest(),
-                                   until=time.time()+300, left=5)
+                                   until=time.time()+300, left=5, name=name)
         return code
 
-    def enroll(self, code, key, *, replace=True):
+    def enroll(self, code, key):
         with self.locked(True) as state:
             ticket = state.get("invite")
             if not ticket or time.time() >= ticket["until"]:
                 raise Rejected()
             valid = hmac.compare_digest(hashlib.sha256(code.encode()).hexdigest(), ticket["digest"])
-            if valid and not replace and state.get("browser", {}).get("until", 0) > time.time():
-                # Only disclose an existing pairing after verifying a live Mac code.
-                raise Rejected(409)
             ticket["left"] -= 1
             if valid or ticket["left"] <= 0:
                 del state["invite"]
+            current = active_devices(state)
+            name = ticket.get("name", "Browser 1")
+            valid = valid and len(current)<8 and all(
+                d["key"] != key and d.get("name","Browser 1").casefold() != name.casefold()
+                for d in current)
             if valid:
-                state["browser"] = dict(key=key, until=time.time()+MAX_AGE,
-                                        generation=secrets.token_hex(16))
+                device = dict(key=key, until=time.time()+MAX_AGE, name=name,
+                              generation=secrets.token_hex(16), last=int(time.time()))
+                state["devices"] = [d for d in state.get("devices",[]) if d in current]
+                if state.get("browser") not in current:
+                    state["browser"] = device
+                else:
+                    state["devices"].append(device)
         if not valid:
             raise Rejected()
+        return device
 
-    def revoke(self, generation=None):
+    def revoke(self, generation=None, expected_revision=None):
         with self.locked(True) as state:
-            if generation and state.get("browser", {}).get("generation") != generation:
-                raise Rejected(401)
-            prior = state.pop("browser", None)
-            state.pop("invite", None)
-        # Release the registry lock before taking the job lock. Other processes
-        # are detected independently by the job watcher.
-        if prior and self.temporary:
-            self.temporary.revoke(prior["generation"])
+            if generation is None:
+                removed = devices(state)
+                state.pop("browser", None)
+                state.pop("devices", None)
+                state.pop("invite", None)
+            else:
+                prior = device_for(state, generation)
+                if not prior or (expected_revision is not None and
+                                 prior.get("revision", "") != expected_revision):
+                    raise Rejected(401)
+                removed = [prior]
+                if prior is state.get("browser"):
+                    state.pop("browser")
+                else:
+                    state["devices"].remove(prior)
+        # The watcher covers expiration and revocation from another process.
+        for device in removed:
+            job = self.temporary.get(device["generation"])
+            if job:
+                job.revoke(device["generation"])
+
+    def touch(self, generation):
+        # Coalesce writes. Never renew absolute expiry on use.
+        with self.locked() as state:
+            grant(state, generation)
+            if time.time() - device_for(state, generation).get("last", 0) < 60:
+                return
+        with self.locked(True) as state:
+            grant(state, generation)
+            device_for(state, generation)["last"] = int(time.time())
 
     def set_access(self, generation, modes, *, expected_revision=None):
-        """Local control only. Enrollment replaces the entire browser record."""
+        """Local control only. Bind every change to the selected device."""
         if not set(modes) <= set(CAPABILITIES):
             raise ValueError("Unknown access mode")
         with self.locked(True) as state:
-            device = state.get("browser")
+            device = device_for(state, generation)
             if (not device or device["generation"] != generation
                     or time.time() >= device["until"]):
                 raise ValueError("Pairing changed or expired")
@@ -107,7 +157,7 @@ class Registry:
 
     def access(self, generation):
         with self.locked() as state:
-            device = state.get("browser")
+            device = device_for(state, generation)
             if (not device or device["generation"] != generation
                     or time.time() >= device["until"]):
                 raise Rejected(401)
@@ -122,14 +172,14 @@ class Registry:
 
     def check(self, key):
         with self.locked() as state:
-            device = state.get("browser")
-            if not device or time.time() >= device["until"] or key != device["key"]:
-                raise Rejected(401)
-            return device["generation"]
+            for device in active_devices(state):
+                if device["key"] == key:
+                    return device["generation"]
+            raise Rejected(401)
 
 
 def grant(state, generation):
-    device = state.get("browser", {})
+    device = device_for(state, generation)
     if device.get("generation") != generation or time.time() >= device.get("until", 0):
         raise Rejected(401)
     rights = device.get("history", [])
@@ -141,7 +191,8 @@ def grant(state, generation):
 
 
 def verify(key, signature, message):
-    if len(key) != 88 or len(signature) != 88:
+    if (len(key) != 88 or len(signature) != 88 or not key.isascii() or
+            base64.b64encode(base64.b64decode(key,validate=True)).decode() != key):
         raise Rejected(401)
     body = b"\n".join([key.encode("ascii"), signature.encode("ascii"),
                        base64.b64encode(message)])
@@ -156,8 +207,9 @@ class Trusted:
         self.login, self.origin, self.name = login, origin, name
         self.endpoint, self.registry = endpoint, registry
         self.logo = None
-        self.offer = Offer()
-        self.live = None
+        self.offers = {}
+        self.sessions = {}
+        self.slots = threading.BoundedSemaphore(2)
         self.nonces = {}
         self.lock = threading.Lock()
         self.busy = threading.Lock()
@@ -203,7 +255,7 @@ class Trusted:
             data = {"op":"list"}
         with self.registry.locked() as state:
             history, sources, revision = expected = grant(state, generation)
-            permissions = state["browser"].get("memory", [])
+            permissions = device_for(state, generation).get("memory", [])
             if "read" not in permissions or "memories" not in sources:
                 raise Rejected()
             if data.get("op") != "list" and data.get("grant") != revision:
@@ -213,7 +265,7 @@ class Trusted:
         def guard():
             with self.registry.locked() as state:
                 if (self.ended.is_set() or grant(state, generation) != expected or
-                        state["browser"].get("memory", []) != permissions):
+                        device_for(state, generation).get("memory", []) != permissions):
                     raise Rejected()
                 yield
         try:
@@ -252,10 +304,15 @@ class Trusted:
         try:
             if path == "/live":
                 with self.lock:
-                    if self.live is None:
-                        self.live = Temporary(self.registry.root)
-                        self.registry.temporary = self.live
-                    reply = self.live.request(generation, revision, sources, guard, data)
+                    with self.registry.locked() as state:
+                        grant(state, generation)
+                        active = {d["generation"] for d in active_devices(state)}
+                    self.sessions = {g:v for g,v in self.sessions.items() if g in active}
+                    if generation not in self.sessions:
+                        self.sessions[generation] = Temporary(self.registry.root, self.slots)
+                        self.registry.temporary[generation] = self.sessions[generation]
+                    session = self.sessions[generation]
+                reply = session.request(generation, revision, sources, guard, data)
             else:
                 store = Store(self.registry.root, "personal", rights, sources, guard)
                 reply = store.request(data, background=True)
@@ -279,12 +336,16 @@ class Trusted:
         verify(key, signature, f"Lemma/1\n{self.origin}\n{path}\n{nonce}\n".encode()+raw)
         data = json.loads(raw.decode(), object_pairs_hook=unique)
         if path == "/pair":
-            if type(data) is not dict or set(data) not in ({"code"}, {"code", "replace"}) or not isinstance(data["code"],str):
+            if type(data) is not dict or set(data) != {"code"} or not isinstance(data["code"], str):
                 raise Rejected()
-            if type(data.get("replace", False)) is not bool:
-                raise Rejected()
-            self.registry.enroll(data["code"], key, replace=data.get("replace",False))
-            return self.welcome()
+            device = self.registry.enroll(data["code"], key)
+            return dict(self.welcome(), device=device["name"], expires=device["until"])
+        result = self.authenticated(path, data, key, generation)
+        if path != "/end":
+            self.registry.touch(generation)
+        return result
+
+    def authenticated(self, path, data, key, generation):
         if path == "/end":
             self.registry.revoke(generation)
             return {"ended":True}
@@ -298,6 +359,9 @@ class Trusted:
             result = {} if data == {"permissions": True} else self.welcome()
             with self.registry.locked() as state:
                 rights, modes, revision = grant(state, generation)
+                if data.get("device") is True:
+                    device = device_for(state, generation)
+                    result.update(device=device.get("name", "Browser 1"), expires=device["until"])
                 if modes:
                     result["access"] = modes
                 if revision:
@@ -307,7 +371,7 @@ class Trusted:
                     result["updates"] = True
                 except PermissionError:
                     pass
-                if "memories" in modes and "read" in state["browser"].get("memory", []):
+                if "memories" in modes and "read" in device_for(state, generation).get("memory", []):
                     result["memory"] = True
             if rights and not result.get("legacyPackage"):
                 result["history"] = rights
@@ -328,7 +392,11 @@ class Trusted:
                     raise Rejected()
             elif path in ("/software", "/cancel", "/channel", "/updates", "/restore", "/install"):
                 try:
-                    reply = self.offer.request(self.registry, generation, path, data)
+                    with self.registry.locked() as state:
+                        active = {d["generation"] for d in active_devices(state)}
+                    self.offers = {g:v for g,v in self.offers.items() if g in active}
+                    offer = self.offers.setdefault(generation, Offer())
+                    reply = offer.request(self.registry, generation, path, data)
                 except PermissionError:
                     raise Rejected()
             else:

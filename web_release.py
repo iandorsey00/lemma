@@ -211,8 +211,21 @@ def exchange(backup):
         raise OSError(ctypes.get_errno(), "Cannot exchange installations")
 
 
+def devices(state):
+    """The original slot remains readable by the independently installed bridge."""
+    records = ([state["browser"]] if "browser" in state else []) + state.get("devices", [])
+    if (len(records) > 8 or any(len({d[field] for d in records}) != len(records)
+                               for field in ("key", "generation"))):
+        raise ValueError("Invalid pairing registry")
+    return records
+
+
+def device_for(state, generation):
+    return next((d for d in devices(state) if d["generation"] == generation), {})
+
+
 def grant(state, generation):
-    device = state.get("browser", {})
+    device = device_for(state, generation)
     permission = device.get("updates")
     if (device.get("generation") != generation or device.get("until", 0) <= time.time()
             or not permission or permission["limit"] not in updater.CHANNELS):
@@ -295,7 +308,7 @@ class Offer:
         with registry.locked() as state:
             permission = grant(state, generation)
         if path == "/software" and not body:
-            return dict(status(permission), **readiness(state["browser"]["until"]))
+            return dict(status(permission), **readiness(device_for(state, generation)["until"]))
         with lock(DATA / ".update-lock"):
             if JOB.exists() or (DATA / "interrupted-job").exists():
                 raise ValueError("Installation in progress")

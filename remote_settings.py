@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from chat_contract import LIBRARIES
 from documents import chunks
 from library_search import FLAGS, MAX_CHUNKS, MAX_FILE, MAX_TOTAL, collect, key
-from trusted import Registry, HISTORY_RIGHTS
-from web_release import DATA, installed, updater
+from trusted import Registry, HISTORY_RIGHTS, active_devices, display_name
+from web_release import DATA, installed, updater, device_for
 
 
 def eligible(name):
@@ -118,15 +118,52 @@ def add(folder, names, files):
             os.close(fd)
 
 
+def recovery_ready(root):
+    """A legacy supervisor only knows the original pairing."""
+    try:
+        candidate, agent = root/"app/web_release.py", root/"Recovery/web_release.py"
+        return candidate.is_file() and agent.is_file() and candidate.read_bytes()==agent.read_bytes()
+    except OSError:
+        return False
+
+
 def manage(db, request):
     action = request["action"]
-    if action in ("history", "memory"):
+    generation = request.get("generation")
+    code = None
+    if action == "invite":
+        code = db.invite(request["name"])
+    elif action == "revokeAll":
+        db.revoke()
+    elif action == "revoke":
+        if not generation or not isinstance(request.get("revision"),str):
+            raise ValueError("Select a device")
+        db.revoke(generation, request["revision"])
+    elif action in ("rename", "updates"):
+        with db.locked(True) as state:
+            device = device_for(state, generation)
+            if (device.get("until",0) <= time.time() or device.get("revision","") != request["revision"]):
+                raise ValueError("Refresh pairing")
+            if action == "rename":
+                name = display_name(request["name"])
+                if any(d is not device and d.get("name","Browser 1").casefold()==name.casefold()
+                       for d in active_devices(state)):
+                    raise ValueError("Duplicate device label")
+                device["name"] = name
+            elif request["limit"] == "off":
+                device.pop("updates",None)
+            else:
+                if request["limit"] not in updater.CHANNELS or not recovery_ready(db.root):
+                    raise ValueError("Refresh recovery before enabling updates")
+                device["updates"] = dict(limit=request["limit"],channel="stable",revision=secrets.token_hex(16))
+            device["revision"] = secrets.token_hex(16)
+    elif action in ("history", "memory"):
         rights = request[action]
         choices = HISTORY_RIGHTS if action == "history" else ("read", "write")
         if not set(rights) <= set(choices) or (rights and "read" not in rights):
             raise ValueError("Invalid grants")
         with db.locked(True) as state:
-            device = state.get("browser", {})
+            device = device_for(state, generation)
             if (device.get("generation") != request["generation"] or
                     device.get("until", 0) <= time.time() or device.get("revision", "") != request["revision"]):
                 raise ValueError("Refresh pairing")
@@ -140,7 +177,7 @@ def manage(db, request):
         if action == "add":
             files = selection(Path(request["path"]), request["folder"])
         with db.locked(True) as state:
-            browser = state.get("browser", {})
+            browser = device_for(state, generation)
             if (browser.get("generation") != request["generation"]
                     or browser.get("until", 0) <= time.time()
                     or browser.get("revision", "") != request["revision"]):
@@ -154,13 +191,19 @@ def manage(db, request):
                     raise ValueError("Unknown entry")
                 archive = Path(tempfile.mkdtemp(prefix="removed-", dir=db.root))
                 (folder / name).rename(archive / name)
-            browser["revision"] = secrets.token_hex(16)
+            for other in active_devices(state):
+                if other is browser or request["mode"] in other.get("access", []):
+                    other["revision"] = secrets.token_hex(16)
     elif action != "status":
         raise ValueError("Unknown action")
     with db.locked() as state:
-        device = state.get("browser", {})
-        if device.get("until", 0) <= time.time():
-            return {"paired": False}
+        active = active_devices(state)
+        summary = dict(devices=[dict(generation=d["generation"],name=d.get("name","Browser 1"),
+                                     last=d.get("last"),expires=d["until"]) for d in active],
+                       recoveryReady=recovery_ready(db.root), code=code)
+        if not active:
+            return dict(summary,paired=False)
+        device = next((d for d in active if d["generation"]==generation),active[0])
         libraries = {}
         for mode, name in LIBRARIES.items():
             try:
@@ -168,7 +211,7 @@ def manage(db, request):
             except OSError:
                 # A damaged library must never prevent permission revocation.
                 continue
-        return dict(paired=True, generation=device["generation"], revision=device.get("revision", ""),
+        return dict(summary,paired=True,limit=device.get("updates",{}).get("limit","off"), generation=device["generation"], revision=device.get("revision", ""),
                     access=device.get("access", []), history=device.get("history", []),
                     libraries=libraries, memory=device.get("memory", []))
 
@@ -179,10 +222,14 @@ if __name__ == "__main__":
         print(json.dumps({"upgrade": True}))
     else:
         request = json.load(sys.stdin)
+        multiple = updater.web_version(installed(DATA))[:3] >= (0, 11, 0)
+        if not multiple and request["action"] in ("invite","updates","rename","revoke","revokeAll"):
+            sys.exit("Upgrade the worker first")
         supported = (DATA / "app/history.py").is_file() and updater.web_version(installed(DATA))[:3] >= (0, 9, 0)
         if request.get("action") == "history" and request.get("history") and not supported:
             sys.exit("History requires an updated worker")
         reply = manage(Registry(DATA), request)
+        reply["multiple"] = multiple
         if reply.get("paired"):
             reply["historySupported"] = supported
             reply["memorySupported"] = updater.web_version(installed(DATA))[:3] >= (0, 10, 0)

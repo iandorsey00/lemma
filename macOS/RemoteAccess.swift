@@ -2,7 +2,16 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+private struct Pairing: Decodable {
+  let name, generation: String
+  let last: Double?
+  let expires: Double
+}
+
 private struct RemoteState: Decodable {
+  let devices: [Pairing]?
+  let multiple, recoveryReady: Bool?
+  let code, limit: String?
   let paired: Bool?
   let upgrade: Bool?
   let generation: String?
@@ -35,13 +44,17 @@ struct RemoteAccessSheet: View {
   @LocalState private var library = RemoteSource.documents
   @LocalState private var busy = false
   @LocalState private var failed = false
+  @LocalState private var label = ""
+  @LocalState private var newLabel = ""
+  @LocalState private var revoke: String?
+  @LocalState private var proposedLimit: String?
   @LocalState private var removing: String?
 
   private func request(_ action: String, fields: [String: Any] = [:]) {
     guard !busy else { return }
     var body = fields
     body["action"] = action
-    body["generation"] = state?.generation
+    if fields["generation"] == nil { body["generation"] = state?.generation }
     body["revision"] = state?.revision
     guard let input = try? JSONSerialization.data(withJSONObject: body) else { return }
     busy = true
@@ -54,6 +67,8 @@ struct RemoteAccessSheet: View {
         return
       }
       state = result
+      label = result.devices?.first { $0.generation == result.generation }?.name ?? ""
+      if result.code != nil { newLabel = "" }
     }
   }
 
@@ -64,10 +79,76 @@ struct RemoteAccessSheet: View {
     panel.resolvesAliases = false
     if !folder { panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "md") ?? .text] }
     panel.prompt = tr("Approve copy", "批准复制")
-    panel.message = tr("Copy into the selected library. A browser with access can use these copies immediately.",
-                       "将副本存入所选资料库。已授权的浏览器可立即使用这些副本。")
+    panel.message = tr("Copy into the selected library. All authorized devices can use these copies immediately.",
+                       "将副本存入所选资料库。所有已授权的设备可立即使用这些副本。")
     if panel.runModal() == .OK, let url = panel.url {
       request("add", fields: ["mode": library.rawValue, "path": url.path, "folder": folder])
+    }
+  }
+
+  private var deviceControls: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      let selected = state?.devices?.first { $0.generation == state?.generation }
+      if let device = selected {
+        Picker(tr("Device","设备"), selection: Binding(
+          get: { device.generation },
+          set: { request("status", fields:["generation":$0]) })) {
+            ForEach(state?.devices ?? [], id: \.generation) { item in
+              Text(verbatim:item.name).tag(item.generation)
+            }
+        }
+        HStack {
+          TextField(tr("Device name","设备名称"), text:$label)
+          Button(tr("Rename","重命名")) { request("rename",fields:["name":label]) }
+          Button(tr("Revoke…","撤销…"),role:.destructive) { revoke = "revoke" }
+        }
+        HStack {
+          Text(tr("Last activity","上次活动"))
+          if let last = device.last { Text(Date(timeIntervalSince1970:last), style:.relative) }
+          else { Text(tr("Unknown","未知")) }
+          Spacer()
+          Text(tr("Expires","到期"))
+          Text(Date(timeIntervalSince1970:device.expires), style:.date)
+        }.font(.caption)
+        Picker(tr("Web update access","网页更新权限"),selection:Binding(
+          get:{state?.limit ?? "off"}, set:{ limit in
+            if limit == "off" { request("updates", fields:["limit":"off"]) }
+            else { proposedLimit = limit }
+          })) {
+            Text(tr("Off","关闭")).tag("off")
+            Text(tr("Stable","稳定版")).tag("stable")
+            Text(tr("Through RC","包含候选版")).tag("rc")
+            Text(tr("Through development","包含开发版")).tag("dev")
+        }.disabled(state?.recoveryReady != true && state?.limit == "off")
+        if state?.recoveryReady != true {
+          Text(tr("Verify the recovery agent on this Mac before granting updates.",
+                  "授权更新前，请在此 Mac 验证恢复服务。")).font(.caption)
+        }
+      }
+      HStack {
+        TextField(tr("New device name","新设备名称"),text:$newLabel)
+        Button(tr("Create code","生成配对码")) { request("invite",fields:["name":newLabel]) }
+          .disabled(newLabel.isEmpty || (state?.devices?.count ?? 0) >= 8)
+        Button(tr("Revoke all…","全部撤销…"),role:.destructive) { revoke = "revokeAll" }
+      }
+      if let code = state?.code {
+        Text(verbatim:code).font(.title.monospacedDigit())
+        Text(tr("Private · 5 minutes · Refresh after pairing. New devices start with temporary chat only.",
+                "请保密 · 5 分钟内有效 · 配对后刷新。新设备仅允许临时对话。")).font(.caption)
+      }
+    }
+    .disabled(busy)
+    .confirmationDialog(tr("Revoke access?", "撤销访问权限？"),isPresented:Binding(
+      get:{revoke != nil},set:{if !$0 {revoke=nil}}),titleVisibility:.visible,presenting:revoke) { action in
+      Button(action == "revoke" ? tr("Revoke selected device","撤销所选设备") : tr("Revoke all devices and codes","撤销所有设备和配对码"),role:.destructive) { request(action) }
+    }
+    .alert(tr("Allow web installation?","允许安装网页更新？"), isPresented:Binding(
+      get:{proposedLimit != nil},set:{if !$0 {proposedLimit=nil}}),presenting:proposedLimit) { limit in
+      Button(tr("Allow","允许")) { request("updates",fields:["limit":limit]) }
+      Button(tr("Cancel","取消"),role:.cancel) {}
+    } message: { _ in
+      Text(tr("This device can install signed updates for the entire account up to the selected channel. It starts on Stable.",
+              "此设备可为整个账户安装所选范围内的签名更新。默认选择稳定版。"))
     }
   }
 
@@ -159,6 +240,7 @@ struct RemoteAccessSheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(tr("Remote access", "远程访问")).font(.title2.bold())
+      if state?.multiple == true { deviceControls }
       if state?.paired == true {
         Form {
           permissions
@@ -191,7 +273,7 @@ struct RemoteAccessSheet: View {
         Button(tr("Done", "完成")) { dismiss() }.keyboardShortcut(.cancelAction)
       }.disabled(busy)
     }
-    .padding(20).frame(width: 500, height: state?.paired == true ? 600 : 180)
+    .padding(20).frame(width: 540, height: state?.paired == true ? 660 : 330)
     .interactiveDismissDisabled(busy)
     .onAppear { request("status") }
     .alert(tr("Remove from remote access?", "从远程访问中移除？"),

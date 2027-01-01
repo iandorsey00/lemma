@@ -43,13 +43,10 @@ class Tests(unittest.TestCase):
         from remote_service import home_assets
         self.permit()
         code = self.db.invite()
-        with self.assertRaises(Rejected) as conflict:
-            self.call("/pair",json.dumps(dict(code=code)).encode(),"standalone")
-        self.assertEqual(conflict.exception.status,409)
-        self.assertEqual(self.call("/resume"),{"name":"Demo"})
-        self.call("/pair",json.dumps(dict(code=code,replace=True)).encode(),"standalone")
         with self.assertRaises(Rejected):
-            self.call("/resume")
+            self.call("/pair",json.dumps(dict(code=code,replace=True)).encode(),"standalone")
+        self.call("/pair",json.dumps(dict(code=code)).encode(),"standalone")
+        self.assertEqual(self.call("/resume"),{"name":"Demo"})
         self.assertEqual(self.call("/resume",b'{"permissions":true}',"standalone"),{})
         assets = home_assets()
         manifest = json.loads(assets["/app.webmanifest"][0])
@@ -100,6 +97,8 @@ class Tests(unittest.TestCase):
                 self.call('/chat',json.dumps({**json.loads(self.data),k:'x'}).encode())
         self.model.assert_not_called()
         self.db.enroll(self.db.invite(),"new")
+        self.call("/resume")
+        self.db.revoke(self.db.check("key"))
         with self.assertRaises(Rejected): self.call("/resume")
         self.db.revoke()
         with self.assertRaises(Rejected): self.db.check("new")

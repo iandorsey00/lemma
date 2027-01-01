@@ -181,6 +181,7 @@ class Account(unittest.TestCase):
         with self.assertRaises(PermissionError):
             web.Offer().request(db, db.check("key"), "/software", {})
         self.assertNotIn("updates", web.read(db.path)["browser"])
+        self.db.revoke()
         self.db.enroll(self.db.invite(), "key")
         with self.assertRaises(Rejected):
             self.send("/software")

@@ -9,9 +9,9 @@ Review after [8A.1](MEMORY.md). The Mac remains authoritative. The pairing scree
 
 ## On iPhone
 
-1. Connect to the existing private Tailscale service in regular Safari. For an already trusted Safari session, keep using Safari if you need to retain that pairing.
-2. To try standalone mode in a disposable account, use Share → Add to Home Screen. Enable Open as Web App if offered, then Add and launch from the icon. Choose one preferred browser surface before traveling.
-3. Expect independent storage. A nonexportable signing key lives in IndexedDB. If the app requests a code, it has no usable pairing. You need a fresh code from the Mac. **One browser per account.** When prompted, Cancel keeps the previous pairing. Replacement removes its access and starts with no grants. Reauthorize only intended capabilities on Mac. Launching the icon alone cannot replace a pairing.
+1. Connect to the existing private Tailscale service in regular Safari. Keep the original browser available for comparison.
+2. To try standalone mode in a disposable account, use Share → Add to Home Screen. Enable Open as Web App if offered, then Add and launch from the icon. Test both surfaces before traveling.
+3. Expect independent storage. A nonexportable signing key lives in IndexedDB. If the app requests a code, it has no usable pairing. You need a fresh code from the Mac. Use [separate enrollment and grants](MULTI-DEVICE.md) for each browser that requests a code.
 4. Verify the instance identity and connection. The default chat is temporary. Each question stands alone. Choose a source for one question or use New saved chat in navigation for continuity with a fixed source. Use the title bar to leave a saved chat. Select a model at the composer. Return inserts a newline and Command/Control-Return sends outside composition. Escape dismisses input. Native dictation depends on keyboard and OS settings.
 5. Review exact wording and provenance in Memory. Counts exclude restricted and inactive records. For conflicts, explicitly keep both or cancel, edit the existing record and dismiss the suggestion. Tentative text stays restricted across edits. Confirm as fact changes who can retrieve it. Forget leaves conversations intact. Source references can outlive an item's availability.
 
@@ -49,11 +49,11 @@ HOME="$trial" python3 -Bu scripts/check_history.py "$CHROMIUM"
 HOME="$trial" python3 -Bu scripts/check_software.py chromium "$CHROMIUM"
 ```
 
-In a separate disposable account test Safari and Home Screen independently. Cancel replacement and prove the original browser still works. Then intentionally switch and check the previous key fails. Run both languages. Check VoiceOver order, text enlargement, landscape with keyboard up, Chinese candidate selection and dictation, safe areas, private wallpaper contrast, copy actions, scroll while generating and resumption after lock and network change. Revoke access during review. Verify both Studio cases, stale edits, lost acknowledgments, saved chat continuity and temporary cleanup. Check unprivileged and privileged update visibility without installing anything. Stop on unexpected access or persistence.
+In a separate disposable account test Safari and Home Screen independently. Pair both independently. Revoke one and confirm only the other still works. Run both languages. Check VoiceOver order, text enlargement, landscape with keyboard up, Chinese candidate selection and dictation, safe areas, private wallpaper contrast, copy actions, scroll while generating and resumption after lock and network change. Revoke access during review. Verify both Studio cases, stale edits, lost acknowledgments, saved chat continuity and temporary cleanup. Check unprivileged and privileged update visibility without installing anything. Stop on unexpected access or persistence.
 
 ### Synthetic observations
 
-Single Chromium runs in cloud with routed responses, no model, private network or physical device. Values include browser automation overhead. Initial load is navigation duration. Interactive is time to a visible pairing form. List and memory timings start after the click. Heap is the browser's approximate JavaScript heap sample, not process peak. Request counts include pairing conflict, checks and recovery. Timing varies with host scheduling.
+Single Chromium runs in cloud with routed responses, no model, private network or physical device. Values include browser automation overhead. Initial load is navigation duration. Interactive is time to a visible pairing form. List and memory timings start after the click. Heap is the browser's approximate JavaScript heap sample, not process peak. Request counts include pairing, checks and recovery. Timing varies with host scheduling.
 
 | Locale | Load ms | Interactive ms | List ms | Render 32 turns ms | 50 stream updates ms | Memory ms | Requests | Heap MB | Reconnect ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
