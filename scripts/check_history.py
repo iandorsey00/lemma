@@ -174,6 +174,7 @@ def run(browser, locale, root):
                 manage(registry, dict(action=action, generation=state["generation"], revision=state["revision"],
                                       **{action:values}))
             page.reload()
+            page.click("#settingsButton")
             page.click("#memoryButton")
             page.get_by_text("编辑并记住" if china else "Edit & remember",exact=True).click()
             page.fill("#memoryEdit textarea","我偏好拿铁。" if china else "I prefer lattes.")
@@ -185,7 +186,29 @@ def run(browser, locale, root):
             page.click("#memoryEdit button[type=submit]")
             page.get_by_text("暂无记录" if china else "Nothing to review",exact=True).wait_for()
             assert not history.memory.Memory("personal").load()["items"]
-            page.click("#memoryClose")
+            # Both Studio cases must disappear from the paired view and from the
+            # form if the laptop changes the record or withdraws approval rights.
+            def change(op, **fields):
+                current=history.memory.Memory("personal").raw()
+                history.review_memory(root,"personal",dict(op=op,rev=current["revision"],confirm=op,**fields))
+            change("add",text="Winter tea",category="knowledge")
+            page.wait_for_selector("#memoryRows article",timeout=12000)
+            assert "Winter tea" in page.inner_text("#memoryRows")
+            page.get_by_text("编辑" if china else "Edit",exact=True).click()
+            record=next(iter(history.memory.Memory("personal").raw()["items"]))
+            change("edit",id=record,text="Winter tea",category="inference")
+            page.wait_for_selector("#memoryEdit",state="detached",timeout=12000)
+            assert "Winter tea" not in page.inner_text("#memoryRows")
+            change("add",text="Summer tea",category="knowledge")
+            page.get_by_text("编辑" if china else "Edit",exact=True).click()
+            state=manage(registry,{"action":"status"})
+            manage(registry,dict(action="memory",generation=state["generation"],revision=state["revision"],memory=[]))
+            page.click("#memoryEdit button[type=submit]")
+            page.wait_for_selector("#memoryEdit",state="detached")
+            assert "Summer tea" not in page.inner_text("#memoryRows")
+            assert len(history.memory.Memory("personal").raw()["items"])==2
+            if page.is_visible("#memoryClose"):
+                page.click("#memoryClose")
         page.click("#historyButton")
         page.wait_for_selector(".openChat")
         page.locator(".openChat").first.click()

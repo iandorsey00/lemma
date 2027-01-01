@@ -1,7 +1,9 @@
 'use strict';
 const tr=(en,zh)=>document.documentElement.lang==='zh-Hans'?zh:en;
 const el=id=>document.getElementById(id);
-const statusMessage=text=>{el('status').textContent=text};
+const statusMessage=text=>{
+  el('status').textContent=navigator.onLine?text:tr('Offline · Check your connection','离线 · 请检查网络');
+};
 let key, db, view=0;
 const b64=buffer=>btoa(String.fromCharCode(...new Uint8Array(buffer)));
 const utf8=new TextEncoder();
@@ -13,11 +15,11 @@ function database(){
     req.onerror=()=>reject(req.error);
   });
 }
-function stored(value){
+function stored(value,slot='browser'){
   return new Promise((resolve,reject)=>{
     const tx=db.transaction('keys',value===undefined?'readonly':'readwrite');
     const store=tx.objectStore('keys');
-    const req=value===undefined?store.get('browser'):value===null?store.delete('browser'):store.put(value,'browser');
+    const req=value===undefined?store.get(slot):value===null?store.delete(slot):store.put(value,slot);
     tx.oncomplete=()=>resolve(req.result);
     tx.onabort=()=>reject(tx.error);
   });
@@ -63,6 +65,8 @@ let memorySerial=0, memoryTimer;
 function closeMemory(){
   ++memorySerial;
   clearTimeout(memoryTimer);
+  el('memorySearch').oninput=null;
+  el('memorySearch').value='';
   el('memoryRows').replaceChildren();
   el('memoryStatus').textContent='';
   if(el('memoryPanel').open)el('memoryPanel').close();
@@ -71,11 +75,12 @@ el('memoryClose').onclick=closeMemory;
 el('memoryPanel').oncancel=closeMemory;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)closeMemory()});
 el('memoryButton').onclick=()=>{
+  el('settings').close();
   el('memoryPanel').showModal();
   loadMemory();
 };
 const memoryTerms={
-  user:tr('User supplied','手动保存'),confirmed:tr('Confirmed','已确认'),inferred:tr('Tentative','推测'),
+  user:tr('User supplied','手动保存'),confirmed:tr('Confirmed','已确认'),inferred:tr('Tentative','未确认'),
   suggested:tr('Suggestion','建议'),manual:tr('Manual','手动'),legacy:tr('Imported','原有记录'),
   saved:tr('Saved chat','已保存的对话'),edited:tr('Edited','已编辑'),reviewed:tr('Reviewed','已审核'),
   preference:tr('Preference','偏好'),identity:tr('Identity','身份'),knowledge:tr('Knowledge','知识'),
@@ -97,12 +102,23 @@ function reviewEntry(card,item,data,op,label,edit,trigger){
     node('p',tr('Save independently of the source conversation. Inferences stay tentative.',
                 '独立保存，删除原始对话后仍保留。推测未经确认。'),form);
   }
+  if(op==='approve'&&item.conflicts?.length){
+    const compare=node('section',undefined,form);
+    node('strong',tr('Compare before saving','保存前请对比'),compare);
+    for(const row of data.rows.filter(r=>item.conflicts.includes(r.id))){
+      node('p','#'+row.id+' · '+row.text,compare);
+    }
+    node('p',tr('To replace a record, cancel and edit the original, then dismiss this suggestion.',
+                '如需替换，请取消操作、编辑原记录，再忽略此建议。'),compare);
+    const check=node('input',undefined,node('label',tr('Keep both','同时保留'),compare));
+    check.type='checkbox';check.required=true;
+  }
   if(op==='forget')node('p',tr('Forget this memory? Source conversations remain.','忘记这条记忆？原始对话仍会保留。'),form);
   if(op==='confirm')node('p',tr('Make this available as a fact to saved-memory readers?','确认为事实并允许有权读取已保存记忆的设备查看？'),form);
   const count=node('small','',form);
   const bar=node('section',undefined,form,'replyBar');
   button(bar,tr('Cancel','取消'),()=>{form.remove();trigger.focus()},'quiet');
-  const save=node('button',tr('Confirm','确认')+' · '+label,bar);
+  const save=node('button',op==='confirm'?label:tr('Confirm','确认')+' · '+label,bar);
   save.type='submit';
   if(input){
     input.value=item.text;
@@ -128,17 +144,18 @@ async function loadMemory(change=null,last=''){
   const id=++memorySerial, rows=el('memoryRows'), status=el('memoryStatus');
   clearTimeout(memoryTimer);
   if(change||!last){
+    el('memorySearch').oninput=null;
     rows.replaceChildren();
     status.textContent=tr('Checking…','正在检查…');
   }
   try{
     if(change)await signed('/memory',change);
     if(id!==memorySerial)return;
-    const data=await signed('/memory',{op:'list'});
+    const data=await signed('/memory',{op:'list',known:last});
     if(id!==memorySerial)return;
-    const current=JSON.stringify(data);
+    const current=data.stamp||'';
     memoryTimer=setTimeout(()=>loadMemory(null,current),5000);
-    if(current===last)return;
+    if(data.unchanged)return;
     rows.replaceChildren();
     status.textContent=(change?tr('Updated. ','已更新。 '):'')+(data.writable?
       tr('Approval saves a separate copy. Deleting a memory keeps past messages.','确认后将单独保存。删除记忆不会清除历史对话。'):
@@ -148,14 +165,26 @@ async function loadMemory(change=null,last=''){
       node('p',tr('Visible entries','可见记录')+' '+count+'/'+limit+' · '+used+'/'+budget+
         tr(' UTF-8 bytes. Check remaining capacity on Mac.',' UTF-8 字节。请在 Mac 查看剩余容量。'),rows);
     }
-    if(!data.rows.length)node('p',tr('Nothing to review','暂无记录'),rows);
-    for(const item of data.rows.sort((a,b)=>b.updated-a.updated)){
-      const pending=item.state==='pending', card=node('article',undefined,rows);
+    const search=el('memorySearch');
+    const saved=data.rows.sort((a,b)=>(b.state==='pending')-(a.state==='pending')||b.updated-a.updated);
+    const results=node('section',undefined,rows);
+    function filter(limit=20){
+      results.replaceChildren();
+      const query=search.value.trim().toLowerCase();
+      const matches=saved.filter(row=>!query||row.text.toLowerCase().includes(query)||'#'+row.id===query);
+      if(!matches.length)node('p',tr('Nothing to review','暂无记录'),results);
+      for(const item of matches.slice(0,limit))entry(item);
+      if(matches.length>limit)button(results,tr('Show more','显示更多'),()=>filter(limit+20),'quiet');
+    }
+    search.oninput=()=>filter();
+    filter();
+    function entry(item){
+      const pending=item.state==='pending', card=node('article',undefined,results);
       node('small',(pending?'':'#'+item.id+' · ')+[item.category,item.source,item.origin].map(k=>memoryTerms[k]).join(' · ')+
         ' · '+dateLabel(item.updated),card);
       node('p',item.text,card);
       if(item.conflicts?.length)node('p',tr('Compare with ','对比 ')+item.conflicts.map(k=>'#'+k).join(', '),card);
-      if(!data.writable)continue;
+      if(!data.writable)return;
       const actions=node('section',undefined,card,'replyBar');
       function action(op,label,edit=false){
         const trigger=button(actions,label,()=>reviewEntry(card,item,data,op,label,edit,trigger),'quiet');
@@ -172,6 +201,8 @@ async function loadMemory(change=null,last=''){
   }catch(error){
     if(id!==memorySerial)return;
     rows.replaceChildren();
+    el('memorySearch').oninput=null;
+    el('memorySearch').value='';
     if(['413','422'].includes(error.message)){
       status.textContent=error.message==='413'?tr('Over 65,536 UTF-8 bytes. Shorten an entry.','超过 65,536 个 UTF-8 字节。请缩短内容。'):
         tr('All 500 entries are used. Edit or forget one first.','已满 500 条。请先编辑或删除一条。');
@@ -182,6 +213,9 @@ async function loadMemory(change=null,last=''){
   }
 }
 function reset(){
+  clearTimeout(reconnectTimer);
+  el('settings').close();
+  for(const id of ['settingsButton','welcome','composer','newChat','navMemory','update'])el(id).hidden=true;
   closeMemory();
   el('memoryButton').hidden=true;
   clearState();grants=[];
@@ -208,12 +242,19 @@ function invite(message){
   statusMessage(message);
 }
 function display(reply){
+  permissions=fingerprint(reply);
+  later();
+  el('composer').hidden=el('settingsButton').hidden=el('newChat').hidden=false;
+  el('wallOption').hidden=!reply.wallpaper;
+  el('navMemory').hidden=!reply.memory;
+  el('update').hidden=!reply.updates;
+  el('modelSettings').hidden=!!reply.legacyPackage;
   legacyPackage=!!reply.legacyPackage;
   grants=reply.history||[];
   el('memoryButton').hidden=!reply.memory;
   el('name').textContent=reply.name;
   el('tools').hidden=false;
-  if(sessionStorage.getItem('lemma-result')){
+  if(reply.updates&&sessionStorage.getItem('lemma-result')){
     sessionStorage.removeItem('lemma-result');
     el('update').click();
   }
@@ -243,7 +284,8 @@ function display(reply){
   mode.value='';
   el('source').hidden=false;
   controls();
-  statusMessage('');
+  showHint();sizeComposer();
+  statusMessage(tr('Connected to Mac','已连接 Mac'));
 }
 async function resume(){
   reset();
@@ -251,8 +293,20 @@ async function resume(){
   try{
     if(!db) db=await database();
     key=await stored();
-    if(!key)return invite('');
-    const result=await signed('/resume',{});
+    const pendingPair=await stored(undefined,'pending');
+    let result;
+    if(key){
+      try{result=await signed('/resume',{})}
+      catch(error){if(!pendingPair||error.message!=='401')throw error}
+    }
+    if(!result&&pendingPair){
+      // An interrupted enrollment may have succeeded on the Mac.
+      key=pendingPair;
+      result=await signed('/resume',{});
+      await stored(key);
+    }
+    if(pendingPair)await stored(null,'pending');
+    if(!result)return invite(tr('Authorization required','需要授权'));
     let pending;
     try{pending=sessionStorage.getItem(cleanupKey)}catch{}
     if(pending&&id===view)await discard(pending);
@@ -260,7 +314,7 @@ async function resume(){
   }catch(e){
     if(id!==view)return;
     if(e.message==='401')invite(tr('Pair again using a fresh Mac code.','请在 Mac 上获取新的配对码，重新配对。'));
-    else statusMessage(tr('Could not reconnect. Check Tailscale, Safari storage and your Mac, then reload.','无法重新连接。请检查 Tailscale、Safari 存储设置和 Mac，然后刷新页面。'));
+    else {statusMessage(tr('Reconnecting · Check Tailscale and your Mac','重新连接中 · 请检查 Tailscale 和 Mac'));later(5000)}
   }
 }
 el('pair').onsubmit=async e=>{
@@ -270,10 +324,24 @@ el('pair').onsubmit=async e=>{
   const id=view;
   try{
     const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
-    await stored(pair);
-    key=await stored();
+    await stored(pair,'pending');
+    key=await stored(undefined,'pending');
     if(!key || key.privateKey.extractable)throw new Error('storage');
-    const reply=await signed('/pair',{code:el('code').value});
+    const code=el('code').value;
+    let reply;
+    try{reply=await signed('/pair',{code})}
+    catch(error){
+      if(error.message!=='409'||view!==id)throw error;
+      if(!confirm(tr('Replace your currently paired browser? It will lose access. You will need the Mac to grant permissions again.',
+                     '替换当前已配对的浏览器？原浏览器将失去访问权限。需在 Mac 重新授权。'))){
+        await stored(null,'pending');
+        statusMessage(tr('Existing pairing kept.','已保留原配对。'));
+        return;
+      }
+      reply=await signed('/pair',{code,replace:true});
+    }
+    await stored(key);
+    await stored(null,'pending');
     if(view===id)display(reply);
   }catch{statusMessage(tr('Pairing failed. Use regular Safari and check your Mac code.','配对失败。请使用 Safari 普通浏览窗口，并核对 Mac 上的配对码。'))}
   finally{button.disabled=false;el('code').value=''}
@@ -396,7 +464,133 @@ el('preference').onchange=async event=>{
     if(id===view){submitting=false;await syncChat();controls()}
   }
 };
+// Preferences contain only display choices, never conversation drafts or source data.
+const appearance=['theme','size','accent','wallpaper'];
+function paint(){
+  for(const id of appearance){
+    const control=el(id);
+    document.documentElement.dataset[id]=control.type==='checkbox'?String(control.checked):control.value;
+  }
+}
+for(const id of appearance){
+  const control=el(id);
+  try{
+    const saved=localStorage.getItem('lemma-ui-'+id);
+    if(control.type==='checkbox')control.checked=saved!=='false';
+    else if([...control.options].some(o=>o.value===saved))control.value=saved;
+  }catch{}
+  control.onchange=()=>{
+    paint();
+    try{localStorage.setItem('lemma-ui-'+id,document.documentElement.dataset[id])}catch{}
+  };
+}
+paint();
+function settings(){
+  el('drawer').close();
+  el('models').open=false;
+  el('settings').showModal();
+}
+el('settingsButton').onclick=el('navSettings').onclick=settings;
+el('closeSettings').onclick=()=>el('settings').close();
+el('navMemory').onclick=()=>{el('drawer').close();el('memoryButton').click()};
+el('modelSettings').onclick=()=>{
+  el('settings').close();
+  el('models').open=true;
+  el('preference').focus();
+};
+function newTemporary(){
+  if((el('question').value||!selected&&el('log').childElementCount)&&
+    !confirm(tr('Clear the temporary messages and draft?','清空临时消息和草稿？')))return;
+  el('settings').close();
+  temporary();
+}
+el('newTemp').onclick=newTemporary;
+el('newChat').onclick=()=>{
+  if(allowed('read')&&allowed('write'))el('historyButton').click();
+  else newTemporary();
+};
+const question=el('question');
+let composing=false;
+function sizeComposer(){
+  if(question.closest('[hidden]'))return;
+  const stick=main.scrollHeight-main.scrollTop-main.clientHeight<65;
+  question.style.height='auto';
+  question.style.height=(question.scrollHeight+2)+'px';
+  if(stick)main.scrollTop=main.scrollHeight;
+}
+question.addEventListener('input',sizeComposer);
+question.addEventListener('compositionstart',()=>{composing=true});
+question.addEventListener('compositionend',()=>{composing=false});
+question.addEventListener('keydown',e=>{
+  if(composing||e.isComposing||e.keyCode===229)return;
+  if(e.key==='Escape')question.blur();
+  if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)&&!e.shiftKey){
+    e.preventDefault();
+    if(!e.repeat)el('chat').requestSubmit();
+  }
+});
+main.addEventListener('click',e=>{
+  if(!e.target.closest('a,button,summary')&&!composing)question.blur();
+});
+let viewportFrame;
+function viewport(){
+  cancelAnimationFrame(viewportFrame);
+  viewportFrame=requestAnimationFrame(()=>{
+    const v=window.visualViewport;
+    if(v&&v.scale===1){
+      document.body.style.height=v.height+'px';
+      document.body.style.top=v.offsetTop+'px';
+    }
+    sizeComposer();
+  });
+}
+window.visualViewport?.addEventListener('resize',viewport);
+window.visualViewport?.addEventListener('scroll',viewport);
+window.addEventListener('resize',viewport);
+viewport();
+function showHint(){
+  el('welcome').hidden=el('log').hidden||!!el('log').childElementCount;
+  el('hint').textContent=selected?tr('Saved on your Mac. Continue here or on desktop.','保存在 Mac 上，可随时跨设备继续。'):
+    tr('Temporary chat · Each question stands alone.','临时聊天 · 每次提问相互独立。');
+}
+let reconnectTimer, permissions='', checking=false;
+function fingerprint(r){
+  return JSON.stringify([r.history,r.access,r.memory,r.updates,r.revision]);
+}
+function later(delay=30000){
+  clearTimeout(reconnectTimer);
+  if(!document.hidden&&navigator.onLine)reconnectTimer=setTimeout(reconnect,delay);
+}
+async function reconnect(){
+  if(document.hidden||!el('pairing').hidden||!navigator.onLine||checking)return;
+  if(el('log').hidden)return resume();
+  const id=view;
+  checking=true;
+  try{
+    const rights=await signed('/resume',{permissions:true});
+    if(view!==id){later();return}
+    if(fingerprint(rights)!==permissions)return resume();
+    if(selected)await syncChat();
+    else if(!liveKey)statusMessage(tr('Connected to Mac','已连接 Mac'));
+    later();
+  }catch(e){
+    if(view===id){
+      if(['401','403'].includes(e.message))return errorMessage(e);
+      statusMessage(tr('Reconnecting to Mac…','正在重新连接 Mac…'));
+      later(5000);
+    }
+  }finally{checking=false}
+}
+window.addEventListener('offline',()=>{
+  closeMemory();
+  clearTimeout(timer);
+  clearTimeout(reconnectTimer);
+  statusMessage(tr('Offline · Check Tailscale and your connection','离线 · 请检查 Tailscale 和网络连接'));
+});
+window.addEventListener('online',reconnect);
+
 function clearState(){
+  composing=false;
   temporaryModel=defaultModel();
   el('models').open=false;
   el('models').hidden=true;
@@ -422,7 +616,7 @@ function controls(){
   el('chosen').textContent=modelModes[choice];
   el('preference').disabled=submitting||running||!!(selected&&!allowed('write'));
   el('stop').hidden=legacyPackage||!running||!!(selected&&!allowed('write'));
-  el('source').hidden=!!selected;
+  el('source').hidden=!!selected||el('mode').length<2||running;
   el('titleBar').hidden=false;
   el('titleBar').replaceChildren();
   node('span',selected?tr('Saved · ','已保存 · ')+(selected.title||tr('New chat','新对话')):
@@ -444,11 +638,13 @@ function temporary(){
   el('question').value='';
   el('mode').value='';
   controls();
-  statusMessage('');
+  showHint();sizeComposer();
+  statusMessage(tr('Connected to Mac','已连接 Mac'));
 }
 function errorMessage(e){
   if(e.message==='401')return invite(tr('Pair again on your Mac.','请在 Mac 上重新配对。'));
   if(e.message==='403'){
+    closeMemory();
     temporary();
     grants=[];
     controls();
@@ -464,7 +660,17 @@ function renderAnswer(container,turn){
   container.replaceChildren();
   if(turn.status==='generating')node('span',turn.answer,container);
   else format(container,turn.answer);
-  for(const citation of turn.refs||[])node('small',citation,container,'citation');
+  for(const citation of turn.refs||[]){
+    node('small',citation,container,'citation');
+    if(!el('memoryButton').hidden&&/^(Memories supplied|提供给模型的记忆) · /.test(citation)){
+      for(const id of citation.match(/#\d+/g)||[]){
+        button(container,tr('Review memory ','查看记忆 ')+id,()=>{
+          el('memorySearch').value=id;
+          el('memoryButton').click();
+        },'quiet');
+      }
+    }
+  }
   const bar=node('section',undefined,container,'replyBar');
   const state=turn.status==='generating'&&!turn.answer?'waiting':turn.status;
   const actual=modelModes[turn.choice]||turn.model;
@@ -475,6 +681,14 @@ function renderAnswer(container,turn){
 function renderTimeline(initial=false){
   const log=el('log'), stick=main.scrollHeight-main.scrollTop-main.clientHeight<75;
   const top=main.scrollTop;
+  const latest=timeline.at(-1);
+  if(!initial&&latest?.status==='generating'&&log.lastElementChild?.id==='turn-'+latest.seq
+      &&log.querySelector('article')?.id==='turn-'+timeline[0].seq){
+    const reply=log.lastElementChild.querySelector('.reply');
+    renderAnswer(reply,latest);
+    if(stick)main.scrollTop=main.scrollHeight;
+    return;
+  }
   log.replaceChildren();
   if(target)button(log,tr('Back to latest','回到最新消息'),()=>openChat(selected),'quiet');
   if(previous)button(log,tr('Earlier messages','更早消息'),()=>syncChat(true),'quiet');
@@ -488,12 +702,13 @@ function renderTimeline(initial=false){
   if(timeline.length&&timeline.at(-1).status!=='generating'&&allowed('write')&&!target)
     button(log,tr('Retry / regenerate','重试 / 重新生成'),()=>submitSaved(true),'quiet');
   controls();
+  showHint();sizeComposer();
   if(initial&&target)el('turn-'+target)?.scrollIntoView({block:'start'});
   else main.scrollTop=initial||stick?main.scrollHeight:top;
 }
 function schedule(delay=3400){
   clearTimeout(timer);
-  if(selected&&!document.hidden)timer=setTimeout(()=>syncChat(),delay);
+  if(selected&&!document.hidden&&navigator.onLine)timer=setTimeout(()=>syncChat(),delay);
 }
 async function syncChat(older=false,initial=false){
   if(!selected)return;
@@ -573,7 +788,7 @@ async function manage(item,op){
   const id=view;
   const data={op,id:item.id,rev:item.rev};
   if(op==='rename'){
-    data.title=prompt(tr('Conversation title','对话标题'),item.title);
+    data.title=item.newTitle;
     if(!data.title)return;
   }
   if(op==='delete'||op==='clear'){
@@ -614,7 +829,12 @@ async function listChats(){
     const list=el('matches');
     list.replaceChildren();
     if(!reply.items.length)node('p',tr('No conversations','暂无对话'),list);
+    let prior;
     for(const item of reply.items){
+      const day=new Date(item.updated*1000).toDateString();
+      const group=item.pinned?tr('Pinned','置顶'):day===new Date().toDateString()?tr('Today','今天'):tr('Earlier','更早');
+      if(group!==prior)node('h3',group,list);
+      prior=group;
       const card=node('article',undefined,list);
       const open=button(card,(item.pinned?'★ ':'')+(item.title||tr('New chat','新对话')),()=>openChat(item),'openChat');
       if(item.preview)node('small',item.preview,open);
@@ -623,7 +843,21 @@ async function listChats(){
       node('summary',tr('Manage','管理'),menu);
       const action=(label,op)=>button(menu,label,()=>manage(item,op),'quiet');
       if(allowed('organize')){
-        action(tr('Rename','重命名'),'rename');
+        const rename=tr('Rename','重命名');
+        button(menu,rename,()=>{
+          if(menu.querySelector('form'))return;
+          const form=node('form',undefined,menu);
+          const input=node('input',undefined,form);
+          input.setAttribute('aria-label',tr('Conversation title','对话标题'));
+          input.autocomplete='off';input.value=item.title;input.maxLength=80;
+          node('button',rename,form).type='submit';
+          button(form,tr('Cancel','取消'),()=>form.remove(),'quiet');
+          form.onsubmit=e=>{
+            e.preventDefault();
+            if(input.value.trim())manage({...item,newTitle:input.value.trim()},'rename');
+          };
+          input.focus();
+        },'quiet');
         action(item.pinned?tr('Unpin','取消置顶'):tr('Pin','置顶'),'pin');
         action(item.archived?tr('Unarchive','取消归档'):tr('Archive','归档'),'archive');
       }
@@ -640,7 +874,7 @@ async function listChats(){
 }
 function scheduleList(){
   clearTimeout(listTimer);
-  listTimer=setTimeout(listChats,5500);
+  listTimer=setTimeout(()=>el('matches').querySelector('details[open]')?scheduleList():listChats(),5500);
 }
 el('historyButton').onclick=()=>{
   page=0;archive=false;
@@ -679,6 +913,10 @@ el('stop').onclick=async()=>{
 };
 async function temporaryQuestion(text,source){
   const id=view, key=uid();
+  if(el('log').children.length>=40){
+    el('log').firstElementChild.remove();
+    el('log').firstElementChild.remove();
+  }
   cleanupPost=null;
   if(!legacyPackage){
     lastTemporary=key;
@@ -693,6 +931,7 @@ async function temporaryQuestion(text,source){
   const reply=node('div',undefined,log,'reply');
   liveReply=reply;
   el('question').value='';
+  showHint();sizeComposer();
   el('mode').value='';
   statusMessage(strings.waiting);
   let failures=0, data={op:'start',token:key,text,source,preference:temporaryModel};
@@ -746,16 +985,17 @@ async function temporaryQuestion(text,source){
 el('chat').onsubmit=event=>{
   event.preventDefault();
   const text=el('question').value.trim();
-  if(!text||sendButton.disabled)return;
+  if(composing||event.isComposing||!navigator.onLine||!text||sendButton.disabled)return;
   if(text.startsWith('/')||utf8.encode(text).length>1000){
     statusMessage(tr('Use plain text up to 1,000 UTF-8 bytes.','请使用最多 1000 个 UTF-8 字节的纯文本。'));return;
   }
+  el('models').open=false;
   if(selected)submitSaved(false);
   else temporaryQuestion(text,el('mode').value);
 };
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){clearTimeout(timer);el('drawer').close()}
-  else if(selected)syncChat();
+  if(document.hidden){clearTimeout(timer);clearTimeout(reconnectTimer);el('drawer').close()}
+  else reconnect();
 });
 el('end').onclick=async()=>{
   if(!confirm(tr('Revoke this browser? You’ll need another code from the Mac.','要取消此浏览器的配对吗？再次连接时需要在 Mac 上获取新的配对码。')))return;
@@ -764,6 +1004,7 @@ el('end').onclick=async()=>{
     await signed('/end',{});
     try{sessionStorage.removeItem(cleanupKey)}catch{}
     await stored(null);
+    await stored(null,'pending');
     key=null;
     invite(tr('This browser was revoked.','已取消此浏览器的配对。'));
   }catch{statusMessage(tr('Could not confirm revocation. Use the revoke command on your Mac.','无法确认是否已取消配对。请在 Mac 上运行 revoke 命令。'))}
@@ -772,6 +1013,7 @@ window.addEventListener('pagehide',leavePage);
 window.addEventListener('pageshow',resume);
 
 el('clear').onclick=()=>{
+  el('settings').close();
   if(!confirm(tr('Delete the messages and draft in this tab? Pairing stays active.',
                  '删除本页的对话和草稿？配对将保留。')))return;
   temporary();
@@ -892,7 +1134,7 @@ async function software(path='/software',body={}){
     const info=await signed(path,body);
     if(id!==updateView||!panel.open)return;
     if(info.accepted)return software();
-    if(info.busy)sessionStorage.setItem('lemma-updating','1');
+    if(info.busy){statusMessage(tr('Update in progress','正在更新'));sessionStorage.setItem('lemma-updating','1')}
     else if(sessionStorage.getItem('lemma-updating')){
       sessionStorage.removeItem('lemma-updating');
       if(['completed','restored'].includes(info.phase)){
@@ -917,4 +1159,4 @@ async function software(path='/software',body={}){
     }
   }
 }
-el('update').onclick=()=>{panel.showModal();software()};
+el('update').onclick=()=>{el('settings').close();panel.showModal();software()};

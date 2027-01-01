@@ -3,41 +3,81 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="/app.webmanifest">
+<link rel="apple-touch-icon" href="/touch.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lemma">
+<meta name="theme-color" content="#fafaf7" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#121918" media="(prefers-color-scheme:dark)">
 <title>Private chat</title>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
 <img id="wall" alt="" hidden>
-<header><button id="historyButton" hidden aria-label="Saved chats">☰</button><img id="logo" alt="" hidden><strong id="name">Private chat</strong><button id="end" hidden>Forget browser</button></header>
+<header>
+<button class="icon" id="historyButton" hidden aria-label="Saved chats"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M3 12h13M3 18h18"/></svg></button>
+<img id="logo" alt="" hidden>
+<strong id="name">Private chat</strong>
+<button class="icon" id="newChat" hidden aria-label="New conversation"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M9 15l1-4L19 2l3 3-9 9z"/></svg></button>
+<button class="icon" id="settingsButton" hidden aria-label="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg></button>
+</header>
 <section id="titleBar" hidden></section>
 <main>
 <section id="pairing" hidden>
 <h1>Pair with your Mac</h1>
 <p>Enter the 10 digits shown in Terminal. Use regular Safari. This browser stays trusted for up to 180 days, or until revoked.</p>
+<p class="caution">A Home Screen app can have separate storage. This Mac trusts one browser at a time. Keep using Safari to keep its pairing.</p>
 <form id="pair"><label for="code">One-time code</label>
 <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="10" pattern="[0-9]{10}" required>
 <button>Connect</button></form>
 <p>Personal chat only. Each question stands alone. Personal sources require Mac approval. Work is unavailable.</p>
 </section>
+<section id="welcome" hidden>
+<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z"/></svg>
+<h1>What’s on your mind?</h1>
+<p id="hint"></p>
+</section>
 <section id="log" hidden aria-label="Conversation" aria-live="polite"></section>
 </main>
 <footer><div id="status" role="status">Checking this browser…</div>
-<details id="models" hidden><summary>Model · <span id="chosen"></span></summary>
+
+<section id="composer" hidden><form id="chat" hidden>
+<textarea id="question" rows="1" autocomplete="off" aria-label="Question" placeholder="Ask a question…" maxlength="1000" required></textarea>
+<button aria-label="Send" class="icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button></form>
+<div class="options"><details id="models" hidden><summary>Model · <span id="chosen"></span></summary>
 <select id="preference" aria-label="Model"><option value="quality">Quality</option><option value="fast">Fast</option><option value="automatic">Automatic</option></select>
 <button id="saveDefault" class="quiet">Use for new chats</button>
 <small>Quality for precision and translation. Fast for short questions. Automatic chooses based on the task and available local models.</small></details>
 <label id="source" hidden>For this question <select id="mode"></select></label>
-<button id="stop" hidden>Stop</button>
-<form id="chat" hidden>
-<textarea id="question" rows="2" aria-label="Question" placeholder="Ask a question…" maxlength="1000" required></textarea>
-<button>Send</button></form>
-<nav id="tools" hidden><button id="clear">Delete chat</button><button id="memoryButton" hidden>Memory</button><button id="update">Software updates</button></nav>
-<small id="note">Lemma · Private connection</small>
+<button id="stop" hidden>Stop</button></div>
+</section>
+
+
 </footer>
+<dialog id="settings" aria-labelledby="settingsTitle">
+<div class="top"><h2 id="settingsTitle">Settings</h2><button id="closeSettings" aria-label="Close">×</button></div>
+<h3>Appearance</h3>
+<label>Theme<select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<label>Text size<select id="size"><option value="normal">Standard</option><option value="large">Large</option><option value="largest">Extra large</option></select></label>
+<label>Accent<select id="accent"><option value="jade">Jade</option><option value="indigo">Indigo</option><option value="berry">Berry</option></select></label>
+<label id="wallOption" hidden>Show wallpaper<input type="checkbox" id="wallpaper" checked></label>
+<h3>On this Mac</h3>
+<nav id="tools" hidden><button id="clear">Delete chat</button><button id="memoryButton" hidden>Memory</button><button id="update">Software updates</button></nav>
+<button id="modelSettings" class="quiet">Model preferences</button>
+<h3>Connection and privacy</h3>
+<small id="note">Lemma · Private connection</small>
+<button id="end" hidden>Forget browser</button>
+<p><a href="https://github.com/iandorsey00/lemma" target="_blank" rel="noreferrer noopener">Lemma ↗ GitHub</a></p>
+</dialog>
 <dialog id="drawer" aria-labelledby="drawerName">
   <section class="top"><h2 id="drawerName">Saved chats</h2><button id="closeDrawer" aria-label="Close">×</button></section>
-  <section id="createRow"><select id="newSource" aria-label="Source for this conversation"></select><button id="newSaved">New saved chat</button></section>
+  <nav class="shortcuts">
+<button id="newTemp" class="quiet">New temporary chat</button>
+<button id="navMemory" class="quiet" hidden>Memory</button>
+<button id="navSettings" class="quiet">Settings</button>
+</nav>
+<section id="createRow"><select id="newSource" aria-label="Source for this conversation"></select><button id="newSaved">New saved chat</button></section>
   <p>Saved on this Mac. All turns use the chosen source. Changes to its contents or access can hide the whole chat.</p>
   <input type="search" id="find" maxlength="128" placeholder="Search titles and messages" aria-label="Search">
   <label><input type="checkbox" id="archived"> Archived</label>
@@ -47,10 +87,10 @@
 <dialog id="memoryPanel" aria-labelledby="memoryTitle">
 <div class="top"><h2 id="memoryTitle">Personal memory</h2>
 <button id="memoryClose" aria-label="Close">×</button></div>
-<p id="memoryStatus" role="status"></p><section id="memoryRows"></section>
+<p id="memoryStatus" role="status"></p><input type="search" autocomplete="off" id="memorySearch" aria-label="Find a memory" placeholder="Search visible memories"><section id="memoryRows"></section>
 </dialog>
 <dialog id="software" aria-labelledby="softwareTitle">
-  <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate">×</button></div>
+  <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate" aria-label="Close">×</button></div>
   <div id="progress" role="status"></div>
   <dl id="versions"></dl>
   <label id="channelLabel" for="channel"></label>

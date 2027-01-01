@@ -261,8 +261,15 @@ class Saved(unittest.TestCase):
             self.phone("/live", op="poll", token=first)
         with self.assertRaises(Rejected):
             start(first)
-        self.chat.side_effect = None
+        # A clear before the replacement thread enters inference correctly
+        # cancels it. Synchronize that entry before asserting two calls.
+        replacement = threading.Event()
+        def next_answer(*args):
+            replacement.set()
+            return "replacement"
+        self.chat.side_effect = next_answer
         start(second)
+        self.assertTrue(replacement.wait(2))
         release.set()
         self.assertTrue(finished.wait(2))
         self.phone("/live", op="clear", token=first)

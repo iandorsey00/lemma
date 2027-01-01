@@ -15,7 +15,7 @@ import time
 from contextlib import contextmanager
 
 from chat_contract import CAPABILITIES, ChatEndpoint, context_answer
-from web_release import Offer
+from web_release import Offer, grant as update_grant
 from remote_chat import Rejected, Handler, unique
 
 ROOT = Path(__file__).resolve().parent
@@ -62,12 +62,15 @@ class Registry:
                                    until=time.time()+300, left=5)
         return code
 
-    def enroll(self, code, key):
+    def enroll(self, code, key, *, replace=True):
         with self.locked(True) as state:
             ticket = state.get("invite")
             if not ticket or time.time() >= ticket["until"]:
                 raise Rejected()
             valid = hmac.compare_digest(hashlib.sha256(code.encode()).hexdigest(), ticket["digest"])
+            if valid and not replace and state.get("browser", {}).get("until", 0) > time.time():
+                # Only disclose an existing pairing after verifying a live Mac code.
+                raise Rejected(409)
             ticket["left"] -= 1
             if valid or ticket["left"] <= 0:
                 del state["invite"]
@@ -131,7 +134,8 @@ def grant(state, generation):
         raise Rejected(401)
     rights = device.get("history", [])
     sources = device.get("access", [])
-    if not set(rights) <= set(HISTORY_RIGHTS) or not set(sources) <= set(CAPABILITIES):
+    if (type(rights) is not list or type(sources) is not list
+            or not set(rights) <= set(HISTORY_RIGHTS) or not set(sources) <= set(CAPABILITIES)):
         raise Rejected()
     return rights, sources, device.get("revision")
 
@@ -191,6 +195,12 @@ class Trusted:
         from memory import CapacityError
         if type(data) is not dict:
             raise Rejected()
+        known = None
+        if set(data) == {"op", "known"} and data["op"] == "list":
+            known = data["known"]
+            if not isinstance(known, str) or len(known)>64 or not known.isascii():
+                raise Rejected()
+            data = {"op":"list"}
         with self.registry.locked() as state:
             history, sources, revision = expected = grant(state, generation)
             permissions = state["browser"].get("memory", [])
@@ -209,8 +219,16 @@ class Trusted:
         try:
             result = review_memory(self.registry.root, "personal", data, sources,
                                    "write" in permissions, guard, "read" in history)
+            response = dict(result, grant=revision)
+            if known is not None:
+                # Include changing suggestions, date-based expiry and permissions,
+                # even when the underlying file revision is unchanged.
+                stamp = hashlib.sha256(json.dumps(response,sort_keys=True).encode()).hexdigest()
+                if hmac.compare_digest(stamp, known):
+                    response = {"unchanged":True}
+                response["stamp"] = stamp
             with guard():
-                return dict(result, grant=revision)
+                return response
         except CapacityError as exc:
             raise Rejected(413 if exc.reason == "bytes" else 422) from None
         except (ValueError, TypeError, KeyError, RuntimeError, OSError):
@@ -261,9 +279,11 @@ class Trusted:
         verify(key, signature, f"Lemma/1\n{self.origin}\n{path}\n{nonce}\n".encode()+raw)
         data = json.loads(raw.decode(), object_pairs_hook=unique)
         if path == "/pair":
-            if type(data) is not dict or set(data)!={"code"} or not isinstance(data["code"],str):
+            if type(data) is not dict or set(data) not in ({"code"}, {"code", "replace"}) or not isinstance(data["code"],str):
                 raise Rejected()
-            self.registry.enroll(data["code"], key)
+            if type(data.get("replace", False)) is not bool:
+                raise Rejected()
+            self.registry.enroll(data["code"], key, replace=data.get("replace",False))
             return self.welcome()
         if path == "/end":
             self.registry.revoke(generation)
@@ -275,12 +295,18 @@ class Trusted:
         if path in ("/live", "/history"):
             return self.continuity(generation, path, data)
         if path == "/resume":
-            result = self.welcome()
-            modes, _ = self.registry.access(generation)
-            if modes:
-                result["access"] = modes
+            result = {} if data == {"permissions": True} else self.welcome()
             with self.registry.locked() as state:
-                rights = grant(state, generation)[0]
+                rights, modes, revision = grant(state, generation)
+                if modes:
+                    result["access"] = modes
+                if revision:
+                    result["revision"] = revision
+                try:
+                    update_grant(state, generation)
+                    result["updates"] = True
+                except PermissionError:
+                    pass
                 if "memories" in modes and "read" in state["browser"].get("memory", []):
                     result["memory"] = True
             if rights and not result.get("legacyPackage"):

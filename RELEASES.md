@@ -78,3 +78,7 @@ The first new reader adds a defaulted chats.preference column within history for
 ## 0.10.0-rc.1 · Optional memory format 2
 
 Keep this draft behind the 0.9.1 release. Web and worker only. The release manifest stays at schema 1 and conversation SQLite stays at 2. The pinned native build script is unchanged. Install matching desktop code separately. No automatic memory conversion occurs. Require a verified encrypted snapshot before local activation. Keep advanced memory off during mixed-version rollout. Older code rejects upgraded memory files. Follow the [downgrade procedure](MEMORY.md#boundaries-and-recovery) before reverting either reader. Code recovery never replaces account data. Rehearse with the matching recovery draft before authorization. No signing policy is activated here.
+
+## 0.11.0-rc.1 · Mobile experience proposal
+
+Review after the corrected 0.10 line. The manifest and generic touch icon are served from an existing packaged module. No new asset paths in the historical package list, schema migrations, signer privileges or update grants. Keep the corrected 0.10 readers on both sides for rollback. [Rehearse pairing](MOBILE.md) before travel. Independently repeat the pinned release journey for this candidate before authorization. No change to deployment pins here.

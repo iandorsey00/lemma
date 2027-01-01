@@ -1,4 +1,5 @@
 """User LaunchAgent and local-only pairing controls for Lemma."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -22,6 +23,29 @@ DOMAIN = "gui/" + str(os.getuid())
 JOB = DOMAIN + "/" + LABEL
 DB = Registry(DATA)
 FLAG = DATA / "ready"
+
+
+
+def home_assets():
+    # Bundle the public, generic 180px mark in a worker module. Historical
+    # signed packagers have a fixed asset list. Never serve private icons here.
+    icon = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAMAAAAKE/YAAAAAGFBMVEUVWE1JhXiQrqSUx7j19etqoZNFe2+x6dae"
+        "6b27AAACLUlEQVR42u3b0XLCIBRFUQmB+/9/3HHq1BgTlHA5hrr3u+2SQYOQXC5ERERERERERERERETOhaD9d1Oc"
+        "36zwV1ISkrO9Ky6jY9SZUwW5iDY7qbmAzmZZZM515gI6makmdc18LqPNVPOjdqD30eGK1syPyhldQMcrWvP98fb3"
+        "8yt0NpMNda15Fx1/0ZKh9kIHu6W4lHuh7S/FUL96A++9NN7Rwmt5GzrZIuWyqQH9YBarj6JXZq36GDpHeyqqVk4H"
+        "0ck2kw32AXSKtlMUsavRyYpJ2FXosD/Iy+HufoH8/+hrZbdmVh/4IIb9D6JoE+RbvvKubV1cVOSvuoxfxlwwjbk0"
+        "HfNHwJg/t+4TRDs52tDSLQQ39G0PQXsY0IpWbov5ocNHBroRLdzqdUQLN9X90MLjCz+08qDID608knNDSw8/vdDi"
+        "Y2Yf9EcCDRr0CQINGvQJAg0a9AkCDRr0CXJDK9+zFzqMiJ7ur+6/UeaFXtwo3H+jzAs9D4he3t08jYJOI6KX9773"
+        "30f1QT/c+z4K+uHe9/7nGT5oGxCd297yZ9A2IDq3veXPoB8HWnBG54BePTYzBHr9fJLgYLEdvX4QrP9VvB09zeOh"
+        "n8yCq3greuMxsLOjw9aDjYJz5wZ03n7aTnD/x2F0nuZ5IHQOaSo88NrfXP/E3MuGgY6O7rX0AL2u13qpK7rX0gP0"
+        "ul5LD9Dreq2XuqJ7LT1Ar+tkJiIiIiIiIiIiIiIiIiIiuvwAGXpJXiys9M8AAAAASUVORK5CYII="
+    )
+    manifest = dict(id="/", name="Lemma", short_name="Lemma", start_url="/", scope="/",
+                    display="standalone", theme_color="#15584d", background_color="#fafaf7",
+                    icons=[dict(src="/touch.png", sizes="180x180", type="image/png")])
+    return {"/app.webmanifest": (json.dumps(manifest).encode(), "application/manifest+json"),
+            "/touch.png": (icon, "image/png")}
 
 
 def query(ts, *args):
@@ -79,6 +103,7 @@ def run():
     with Server(session, TrustedHandler, "trusted_phone") as server:
         if assistant("personal").language == "zh-Hans":
             server.assets["/"] = ((ROOT/"trusted_phone/zh-Hans/index.html").read_bytes(), "text/html")
+        server.assets.update(home_assets())
         server.timeout = 0.5
         for sig in (signal.SIGTERM,signal.SIGINT,signal.SIGHUP):
             signal.signal(sig, lambda *_: session.ended.set())
