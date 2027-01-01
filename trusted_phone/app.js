@@ -406,7 +406,9 @@ el('pair').onsubmit=async e=>{
       if(!confirm(tr('This browser has an inactive key. Replace it only after checking the device list on your Mac.',
                      '此浏览器有未启用的密钥。请先检查 Mac 上的设备列表，再确认替换。')))return;
     }
-    statusMessage(tr('Checking secure key storage…','正在检查安全密钥存储…'));
+    // Show recovery guidance before entering browser code that may block even the page timer.
+    statusMessage(tr('Checking secure key storage… If this freezes, close the tab and check the device list on your Mac before retrying.',
+                     '正在检查安全密钥存储… 若页面卡住，请关闭标签页，先查看 Mac 上的设备列表再重试。'));
     const expected=await agent.request('create',{expected:slots});
     if(id!==view)return;
     // A separate worker and connection must read and prove the committed key.

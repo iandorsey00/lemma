@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 
 ORIGIN = 'https://probe.invalid/'
 HTML = Path(__file__).with_name('pairing-probe.html')
@@ -41,7 +41,11 @@ def probe(engine, settings, profile, persistent, execution, record):
         page.click('#'+mode)
         seen = 0
         for _ in range(150):
-            steps = page.inner_text('#steps').splitlines()
+            try:
+                steps = page.inner_text('#steps').splitlines()
+            except BrowserTimeout:
+                print('page-observer-timeout', flush=True)
+                return False
             for step in steps[seen:]:
                 print(step, flush=True)
             seen = len(steps)

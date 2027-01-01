@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 
 from browser_fixture import dispatch, PUBLIC, HEADERS
 from check_history import verify, ORIGIN
@@ -97,8 +97,17 @@ def recovery(browser):
         page = f.page(profile)
         other = f.page(profile)
         other.wait_for_selector('#pair')
-        attempt(page, f.db.invite())
-        page.wait_for_selector('#checkTrust')
+        invitation = f.db.invite()
+        initial = f.db.path.read_bytes()
+        attempt(page, invitation)
+        try:
+            page.wait_for_selector('#checkTrust')
+        except BrowserTimeout:
+            # The renderer may be blocked. Inspect only the simulated Mac's state.
+            print("No recovery UI within deadline. Challenges:", f.posts.count('/challenge'),
+                  "pair attempts:", f.posts.count('/pair'),
+                  "registry unchanged:", initial == f.db.path.read_bytes(), flush=True)
+            raise
         assert '[response]' in page.inner_text("#status")
         ids = f.devices()
         assert len(ids)==1
@@ -155,6 +164,27 @@ def persistent(engine, settings):
         page = f.page(context)
         page.wait_for_selector('#chat')
         assert len(ids)==1 and f.devices()==ids and f.posts.count('/pair')==1
+        # Exercise the bootstrap reader's slot and CryptoKey API after restart.
+        # Compare only inside the browser. No key or signature enters test logs.
+        assert page.evaluate("""async()=>{
+          const open=indexedDB.open('lemma-trust',1);
+          const pair=await new Promise((resolve,reject)=>{
+            open.onerror=reject;
+            open.onsuccess=()=>{
+              const read=open.result.transaction('keys').objectStore('keys').get('browser');
+              read.onsuccess=()=>resolve(read.result);
+              read.onerror=reject;
+              open.result.close();
+            };
+          });
+          const raw=await crypto.subtle.exportKey('raw',pair.publicKey);
+          const msg=crypto.getRandomValues(new Uint8Array(32));
+          const alg={name:'ECDSA',hash:'SHA-256'};
+          const signature=await crypto.subtle.sign(alg,pair.privateKey,msg);
+          return pair.privateKey.extractable===false &&
+            btoa(String.fromCharCode(...new Uint8Array(raw)))===slots[0] &&
+            await crypto.subtle.verify(alg,pair.publicKey,signature,msg);
+        }""")
         context.close()
         print("Same identity after fresh browser process passed", flush=True)
 

@@ -55,9 +55,7 @@ async function prove(id,record){
   const secret=record.privateKey;
   if(secret?.type!=='private'||secret.extractable!==false||secret.algorithm.name!=='ECDSA'||
      secret.algorithm.namedCurve!=='P-256'||!secret.usages.includes('sign'))throw Error();
-  // Original releases persisted both CryptoKeys. New records clone only the
-  // nonexportable signing key and keep the public point as ordinary bytes.
-  const point=record.publicBytes??await crypto.subtle.exportKey('raw',record.publicKey);
+  const point=await crypto.subtle.exportKey('raw',record.publicKey);
   const pub=await crypto.subtle.importKey('raw',point,algorithm,false,['verify']);
   const challenge=crypto.getRandomValues(new Uint8Array(32));
   const signature=await crypto.subtle.sign(signing,secret,challenge);
@@ -95,7 +93,9 @@ async function run({id,op,index,bytes,expected}){
     stage(id,'generate');
     const pair=await crypto.subtle.generateKey(algorithm,false,['sign','verify']);
     const publicBytes=await crypto.subtle.exportKey('raw',pair.publicKey);
-    await transaction(id,'write',{privateKey:pair.privateKey,publicBytes});
+    // Older clients export the public CryptoKey on every signed request.
+    // Keep their exact record shape so the primary pairing survives rollback.
+    await transaction(id,'write',pair);
     return encode(publicBytes);
   });
 }
