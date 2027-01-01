@@ -44,6 +44,10 @@ python3 -B local_intelligence.py . query "How does semantic search work?"
 python3 -B local_intelligence.py . chat --semantic
 ```
 
+## Memory review · Phase 8A draft
+
+[Review original wording and control memory](MEMORY.md) in Personal or Work. Upgrade both clients and verify a backup before opting in. Suggestions use saved source-free user turns only. Approval retains a separate copy. Temporary chat creates no suggestions. Paired review and editing require additional Mac grants.
+
 ## Model and language controls · Phase 7E draft
 
 Choose Quality, Fast or Automatic under **Lemma → Settings** for new chats. In paired Safari expand **Model** above the composer and use **Use for new chats**. The Mac and each browser have their own default. In a saved chat the selector changes that conversation on both upgraded clients. Quality stays the initial default. Work remains Mac-only.
@@ -92,7 +96,7 @@ Use the ID shown by `/memories`. IDs may skip numbers. Corrections and deletions
 
 If a memory has an optional list of `topics`, it appears in general chat only when the current question matches a keyword or phrase. Untagged memories remain available on every turn. Editing a memory retains its topic filter and marks it as user saved. Optional `source` values are `confirmed`, `inferred`, or `user`. An inference is a hypothesis. These labels describe the statement independently of its category. Document sharing is controlled separately by the research checkbox. Only items marked for research reach interactive document answers. They are never used for embeddings. Standalone query, ask, search, list and read ignore personal memory. Use `chat --no-memory --no-profile` to omit saved facts and profile text. Assistant settings still apply.
 
-Memory is plain UTF-8 JSON in `~/.config/local-intelligence/memory-personal.json` or `memory-work.json`, created on first save with owner-only file permissions. Keep secrets out. Each scope allows up to 50 entries or 4,096 UTF-8 bytes of text total, with 512 bytes per entry. Malformed or overly permissive stores are rejected. If needed use `--no-memory` while investigating.
+Memory is plain UTF-8 JSON in `~/.config/local-intelligence/memory-personal.json` or `memory-work.json`, created on first save with owner-only file permissions. Keep secrets out. Legacy scopes allow 50 records and 4,096 text bytes. [Advanced memory](MEMORY.md) allows 500 records and 65,536 text bytes per scope. Both limit each entry to 512 UTF-8 bytes. Malformed or overly permissive stores are rejected. If needed use `--no-memory` while investigating.
 
 ## Folder permissions
 

@@ -32,7 +32,7 @@
 <form id="chat" hidden>
 <textarea id="question" rows="2" aria-label="问题" placeholder="想聊点什么？" maxlength="1000" required></textarea>
 <button>发送</button></form>
-<nav id="tools" hidden><button id="clear">删除对话</button><button id="update">软件更新</button></nav>
+<nav id="tools" hidden><button id="clear">删除对话</button><button id="memoryButton" hidden>记忆</button><button id="update">软件更新</button></nav>
 <small id="note">Lemma · 私密连接</small>
 </footer>
 <dialog id="drawer" aria-labelledby="drawerName">
@@ -43,6 +43,11 @@
   <label><input type="checkbox" id="archived"> 已归档</label>
   <section id="matches"></section>
   <button id="deleteAll" class="quiet">删除全部个人对话</button>
+</dialog>
+<dialog id="memoryPanel" aria-labelledby="memoryTitle">
+<div class="top"><h2 id="memoryTitle">个人记忆</h2>
+<button id="memoryClose" aria-label="关闭">×</button></div>
+<p id="memoryStatus" role="status"></p><section id="memoryRows"></section>
 </dialog>
 <dialog id="software" aria-labelledby="softwareTitle">
   <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate">×</button></div>

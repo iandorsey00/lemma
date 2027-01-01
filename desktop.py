@@ -12,7 +12,7 @@ import local_intelligence
 from identity import ACTIVE_IDENTITY
 from conversation import assistant, profile, prompt
 from library_search import Index, collect
-from memory import relevant, Memory, KINDS, category, records
+from memory import guidance, relevant, Memory, KINDS, category, records
 
 
 def emit(**event):
@@ -82,7 +82,10 @@ class Session:
                 )
         snapshot = (store.load() if action != "ask" or message.get("personalContext", True)
                     else {"revision": None, "items": {}})
-        if self.revision != snapshot["revision"]:
+        # Drop cached follow-ups when expiring records leave the active set.
+        active_ids = tuple(snapshot["items"])
+        if self.revision != snapshot["revision"] or active_ids != getattr(self, "active_ids", ()):
+            self.active_ids = active_ids
             self.histories = {False: [], True: []}
             self.revision = snapshot["revision"]
         items = snapshot["items"]
@@ -100,6 +103,11 @@ class Session:
         q = message["text"].strip()
         if not q or len(q.encode()) > 1000:
             raise ValueError("Questions must be 1–1,000 UTF-8 bytes.")
+        identity = assistant(scope)
+        instruction = guidance(q, identity.language == "zh-Hans", False)
+        if instruction:
+            emit(assistant=identity.name, answer=instruction, sources=[])
+            return
         mode = message.get("model", "quality")
         mode = {local_intelligence.CHAT_MODEL: "quality", local_intelligence.MODEL: "fast"}.get(mode, mode)
         # Older desktop clients keep their existing defaults. The current UI opts in explicitly.
@@ -130,7 +138,6 @@ class Session:
                 self.histories[True] = []
         history = self.histories[docs]
         plan = local_intelligence.ModelPlan(mode, q, history, docs)
-        identity = assistant(scope)
         stream = local_intelligence.Stream(lambda piece: emit(delta=piece, assistant=identity.name))
         selected = ACTIVE_IDENTITY.set(identity)
         active = local_intelligence.ACTIVE_MODEL.set(plan.name)
@@ -147,7 +154,7 @@ class Session:
                         history,
                         False,
                         [],
-                        records(items.values(), True),
+                        records(relevant(items.values(), q) if any("meta" in i for i in items.values()) else items.values(), True),
                         evidence,
                     )
             else:

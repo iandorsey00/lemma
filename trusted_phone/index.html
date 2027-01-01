@@ -32,7 +32,7 @@
 <form id="chat" hidden>
 <textarea id="question" rows="2" aria-label="Question" placeholder="Ask a question…" maxlength="1000" required></textarea>
 <button>Send</button></form>
-<nav id="tools" hidden><button id="clear">Delete chat</button><button id="update">Software updates</button></nav>
+<nav id="tools" hidden><button id="clear">Delete chat</button><button id="memoryButton" hidden>Memory</button><button id="update">Software updates</button></nav>
 <small id="note">Lemma · Private connection</small>
 </footer>
 <dialog id="drawer" aria-labelledby="drawerName">
@@ -43,6 +43,11 @@
   <label><input type="checkbox" id="archived"> Archived</label>
   <section id="matches"></section>
   <button id="deleteAll" class="quiet">Delete all Personal chats</button>
+</dialog>
+<dialog id="memoryPanel" aria-labelledby="memoryTitle">
+<div class="top"><h2 id="memoryTitle">Personal memory</h2>
+<button id="memoryClose" aria-label="Close">×</button></div>
+<p id="memoryStatus" role="status"></p><section id="memoryRows"></section>
 </dialog>
 <dialog id="software" aria-labelledby="softwareTitle">
   <div class="top"><h2 id="softwareTitle"></h2><button id="closeUpdate">×</button></div>

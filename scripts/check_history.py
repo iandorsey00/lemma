@@ -37,7 +37,7 @@ def run(browser, locale, root):
     page = browser.new_page(viewport={"width": 375, "height": 667}, is_mobile=True, has_touch=True)
     errors, dropped = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("dialog", lambda dialog: dialog.accept())
+    page.on("dialog", lambda dialog: dialog.accept(dialog.default_value) if dialog.type == "prompt" else dialog.accept())
     registry = Registry(root)
     session = Trusted("demo", ORIGIN, "Demo", None, registry)
     desktop = history.Store(root, "personal")
@@ -163,6 +163,32 @@ def run(browser, locale, root):
         assert len(rows) == 2 and rows[-1]["question"] == "Continue"
         assert len(chat.call_args.args[1]["history"]) == 1
         assert page.evaluate("document.documentElement.scrollWidth===375")
+        assert page.is_hidden("#memoryButton")
+        with patch.object(history.conversation,"PROFILE",root/"config"/"profile"):
+            history.review_memory(root,"personal",dict(op="enable",rev=0,confirm="enable"))
+            draft = desktop.request(dict(op="create", token=secrets.token_hex(16)))
+            desktop.request(dict(op="send", id=draft["id"], rev=draft["rev"],
+                                 token=secrets.token_hex(16), text="记住我偏好咖啡。" if china else "Remember that I prefer coffee."))
+            for action, values in (("access",["memories"]),("memory",["read","write"])):
+                state = manage(registry, {"action":"status"})
+                manage(registry, dict(action=action, generation=state["generation"], revision=state["revision"],
+                                      **{action:values}))
+            page.reload()
+            page.click("#memoryButton")
+            page.get_by_text("编辑并记住" if china else "Edit & remember",exact=True).click()
+            page.fill("#memoryEdit textarea","我偏好拿铁。" if china else "I prefer lattes.")
+            page.click("#memoryEdit button[type=submit]")
+            page.get_by_text("忘记" if china else "Forget",exact=True).wait_for()
+            assert len(history.memory.Memory("personal").load()["items"]) == 1
+            assert page.evaluate("el('memoryPanel').scrollWidth<=el('memoryPanel').clientWidth")
+            page.get_by_text("忘记" if china else "Forget",exact=True).click()
+            page.click("#memoryEdit button[type=submit]")
+            page.get_by_text("暂无记录" if china else "Nothing to review",exact=True).wait_for()
+            assert not history.memory.Memory("personal").load()["items"]
+            page.click("#memoryClose")
+        page.click("#historyButton")
+        page.wait_for_selector(".openChat")
+        page.locator(".openChat").first.click()
         registry.revoke()
         page.wait_for_selector("#pairing", timeout=10000)
         assert page.inner_text("#log") == ""

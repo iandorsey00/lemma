@@ -120,16 +120,18 @@ def add(folder, names, files):
 
 def manage(db, request):
     action = request["action"]
-    if action == "history":
-        rights = request["history"]
-        if not set(rights) <= set(HISTORY_RIGHTS) or (rights and "read" not in rights):
+    if action in ("history", "memory"):
+        rights = request[action]
+        choices = HISTORY_RIGHTS if action == "history" else ("read", "write")
+        if not set(rights) <= set(choices) or (rights and "read" not in rights):
             raise ValueError("Invalid grants")
         with db.locked(True) as state:
             device = state.get("browser", {})
             if (device.get("generation") != request["generation"] or
                     device.get("until", 0) <= time.time() or device.get("revision", "") != request["revision"]):
                 raise ValueError("Refresh pairing")
-            device.update(history=sorted(set(rights)), revision=secrets.token_hex(16))
+            device[action] = sorted(set(rights))
+            device["revision"] = secrets.token_hex(16)
     elif action == "access":
         db.set_access(request["generation"], request["access"],
                       expected_revision=request["revision"])
@@ -168,7 +170,7 @@ def manage(db, request):
                 continue
         return dict(paired=True, generation=device["generation"], revision=device.get("revision", ""),
                     access=device.get("access", []), history=device.get("history", []),
-                    libraries=libraries)
+                    libraries=libraries, memory=device.get("memory", []))
 
 
 if __name__ == "__main__":
@@ -183,4 +185,5 @@ if __name__ == "__main__":
         reply = manage(Registry(DATA), request)
         if reply.get("paired"):
             reply["historySupported"] = supported
+            reply["memorySupported"] = updater.web_version(installed(DATA))[:3] >= (0, 10, 0)
         print(json.dumps(reply))

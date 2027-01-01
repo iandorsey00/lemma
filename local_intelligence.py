@@ -266,6 +266,8 @@ def chat(system, payload, schema=None):
         ctx = plan.context if plan else (8192 if ACTIVE_MODEL.get() == CHAT_MODEL else 16384)
         fitted = fit_context(system, payload, ctx)
         if stream:
+            stream.memory_ids = [m["memory_id"] for m in fitted.get("saved_memories", [])
+                                 if "memory_id" in m]
             stream.count = len(fitted.get("evidence", ()))
         if "evidence" in payload:
             payload["evidence"][:] = fitted["evidence"]
@@ -663,6 +665,7 @@ def interaction(fd, args):
     prefs = "" if args.no_profile or args.scope == "work" else profile()
     memory = None if args.no_memory else Memory(args.scope)
     revision = None
+    active_ids = None
 
     def reset():
         nonlocal histories, previous
@@ -751,9 +754,11 @@ def interaction(fd, args):
             saved = []
             if memory is not None:
                 snapshot = memory.load()
-                if revision is not None and revision != snapshot["revision"]:
+                if revision is not None and (revision != snapshot["revision"] or
+                                             (active_ids is not None and active_ids != tuple(snapshot["items"]))):
                     reset()
                 revision = snapshot["revision"]
+                active_ids = tuple(snapshot["items"])
                 saved = list(snapshot["items"].values())
             research = command == "/docs" or (
                 command != "/chat" and fd is not None and research_turn(q, previous)
@@ -762,7 +767,7 @@ def interaction(fd, args):
             with streaming_turn(not args.no_stream, args.timings) as stream:
                 if research:
                     last_sources.clear()
-                    shared = records(saved, research=True)
+                    shared = records(relevant(saved, q) if saved and "meta" in saved[0] else saved, research=True)
                     reply = answer(
                         get_index(), q, history, args.brief, last_sources, shared
                     )

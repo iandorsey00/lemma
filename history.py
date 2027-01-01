@@ -100,7 +100,7 @@ def migrate(path, db):
     db.commit()
 
 
-def snapshot(root, mode):
+def snapshot(root, mode, scope="personal"):
     """Only the fingerprint is saved. Changes invalidate the entire dependency chain."""
     if not mode:
         return "", None
@@ -114,7 +114,11 @@ def snapshot(root, mode):
         data = conversation.profile()
         return checksum(data), data
     require(mode in ("memories", "inferred"))
-    return checksum(memory.Memory("personal").load()), None
+    data = memory.Memory(scope).load()
+    if any("meta" in item for item in data["items"].values()):
+        # Dismissals and suggestion settings must not invalidate active chats.
+        return checksum(data["items"]), None
+    return checksum(data), None
 
 
 def title_for(question):
@@ -143,10 +147,13 @@ def recent(db, cid, budget=6000):
     return pairs[::-1]
 
 
-def respond(scope, root, mode, stamp, question, history, selected, emit, cancelled):
-    current, source = snapshot(root, mode)
+def respond(scope, root, mode, stamp, question, history, selected, emit, cancelled, saved=False):
+    current, source = snapshot(root, mode, scope)
     require(current == stamp)
     identity = conversation.assistant(scope)
+    instruction = memory.guidance(question, identity.language == "zh-Hans", saved)
+    if instruction:
+        return instruction, []
     stream = model.Stream(emit)
     stream.cancelled = cancelled
     tokens = [(var, var.set(value)) for var, value in (
@@ -162,14 +169,18 @@ def respond(scope, root, mode, stamp, question, history, selected, emit, cancell
             if mode == "profile":
                 payload["preferences"] = source
             elif mode:
-                payload["saved_memories"] = chat.matching_memories(question, mode == "inferred")
-            require(snapshot(root, mode)[0] == stamp)
+                payload["saved_memories"] = chat.matching_memories(question, mode == "inferred", scope)
+            require(snapshot(root, mode, scope)[0] == stamp)
             system = conversation.prompt(managed=True)
             answer = model.clean_reply(model.chat(system, payload))
+            label = "提供给模型的记忆" if identity.language == "zh-Hans" else "Memories supplied"
+            ids = getattr(stream, "memory_ids", [])
+            if ids:
+                refs.append(label + " · " + ", ".join("#"+key for key in ids))
             if mode == "inferred":
                 answer = ("未经确认的推测 · " if identity.language == "zh-Hans"
                           else "Unconfirmed inference · ") + answer
-        require(snapshot(root, mode)[0] == stamp and answer.strip())
+        require(snapshot(root, mode, scope)[0] == stamp and answer.strip())
         return model.display(answer), refs
     finally:
         for var, token in reversed(tokens):
@@ -182,7 +193,7 @@ class Store:
         self.root, self.scope = root, scope
         self.remote = rights is not None
         self.rights = set(RIGHTS if rights is None else rights)
-        self.sources = set(chat.CAPABILITIES if rights is None else sources) if scope == "personal" else set()
+        self.sources = set(chat.CAPABILITIES if rights is None else sources) if scope == "personal" else {"memories", "inferred"}
         self.guard = guard
         self.folder = root / "Conversations"
         self.path = self.folder / (scope + ".sqlite")
@@ -220,7 +231,7 @@ class Store:
             return False
         if mode not in cache:
             try:
-                cache[mode] = snapshot(self.root, mode)[0]
+                cache[mode] = snapshot(self.root, mode, self.scope)[0]
             except (ValueError, OSError):
                 cache[mode] = None
         return row["stamp"] == cache[mode]
@@ -306,7 +317,7 @@ class Store:
                     return self.info(self.lookup(db, previous))
                 choice = body.get("preference", "quality")
                 require(choice in model.MODES)
-                stamp = snapshot(self.root, mode)[0]
+                stamp = snapshot(self.root, mode, self.scope)[0]
                 cid = secrets.token_hex(16)
                 now = time.time()
                 db.execute("INSERT INTO chats(id,title,created,updated,source,stamp) VALUES(?,?,?,?,?,?)",
@@ -471,7 +482,7 @@ class Store:
         with lock:
             try:
                 text, refs = respond(self.scope, self.root, row["source"], row["stamp"],
-                                     question, history, selected, emit, cancelled)
+                                     question, history, selected, emit, cancelled, saved=True)
                 status = "completed"
             except model.Unavailable:
                 status = "unavailable"
@@ -609,11 +620,30 @@ class Temporary:
                 job.update(answer=answer, refs=refs, status=status, deadline=time.monotonic()+self.TTL)
 
 
+def review_memory(root, scope, body, sources=None, writable=True, guard=contextlib.nullcontext, history_read=True):
+    store = memory.Memory(scope)
+    if sources is not None and (scope != "personal" or root == store.root):
+        raise PermissionError
+    # Hold the history lock through approval so deletion cannot race a stale proposal.
+    if history_read and body.get("op") in ("list", "approve", "dismiss", "mute") and (
+            root/"Conversations"/(scope+".sqlite")).exists():
+        with Store(root, scope).connect() as db:
+            return memory.review(store, db, body, sources, writable, guard)
+    return memory.review(store, None, body, sources, writable, guard)
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     try:
         body = json.load(sys.stdin)
-        print(json.dumps(Store(ROOT, body.pop("scope")).request(body), ensure_ascii=False))
+        scope = body.pop("scope")
+        if body.pop("memory", False):
+            reply = review_memory(ROOT, scope, body)
+        else:
+            reply = Store(ROOT, scope).request(body)
+        print(json.dumps(reply, ensure_ascii=False))
+    except memory.CapacityError as error:
+        print(json.dumps(dict(error=error.reason)))
     except RuntimeError:
         print('{"error":"schema"}')
     except Exception:

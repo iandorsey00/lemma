@@ -59,7 +59,131 @@ function leavePage(){
   if(cleanupPost)cleanupPost(true).catch(()=>{});
   reset();
 }
+let memorySerial=0, memoryTimer;
+function closeMemory(){
+  ++memorySerial;
+  clearTimeout(memoryTimer);
+  el('memoryRows').replaceChildren();
+  el('memoryStatus').textContent='';
+  if(el('memoryPanel').open)el('memoryPanel').close();
+}
+el('memoryClose').onclick=closeMemory;
+el('memoryPanel').oncancel=closeMemory;
+document.addEventListener('visibilitychange',()=>{if(document.hidden)closeMemory()});
+el('memoryButton').onclick=()=>{
+  el('memoryPanel').showModal();
+  loadMemory();
+};
+const memoryTerms={
+  user:tr('User supplied','手动保存'),confirmed:tr('Confirmed','已确认'),inferred:tr('Tentative','推测'),
+  suggested:tr('Suggestion','建议'),manual:tr('Manual','手动'),legacy:tr('Imported','原有记录'),
+  saved:tr('Saved chat','已保存的对话'),edited:tr('Edited','已编辑'),reviewed:tr('Reviewed','已审核'),
+  preference:tr('Preference','偏好'),identity:tr('Identity','身份'),knowledge:tr('Knowledge','知识'),
+  episodic:tr('Event','事件'),inference:tr('Inference','推测')
+};
+function reviewEntry(card,item,data,op,label,edit,trigger){
+  const previous=el('memoryEdit');
+  if(previous)previous.remove();
+  const form=node('form',undefined,card);
+  form.id='memoryEdit';
+  form.setAttribute('aria-label',label);
+  const input=edit?node('textarea',undefined,node('label',tr('Review exact wording','核对内容'),form)):null;
+  const category=op==='approve'?node('select',undefined,node('label',tr('Category','类别'),form)):null;
+  if(category){
+    for(const kind of ['preference','knowledge','identity','episodic','inference']){
+      if(kind!=='inference'||data.inferred)category.add(new Option(memoryTerms[kind],kind));
+    }
+    category.value=item.category;
+    node('p',tr('Save independently of the source conversation. Inferences stay tentative.',
+                '独立保存，删除原始对话后仍保留。推测未经确认。'),form);
+  }
+  if(op==='forget')node('p',tr('Forget this memory? Source conversations remain.','忘记这条记忆？原始对话仍会保留。'),form);
+  if(op==='confirm')node('p',tr('Make this available as a fact to saved-memory readers?','确认为事实并允许有权读取已保存记忆的设备查看？'),form);
+  const count=node('small','',form);
+  const bar=node('section',undefined,form,'replyBar');
+  button(bar,tr('Cancel','取消'),()=>{form.remove();trigger.focus()},'quiet');
+  const save=node('button',tr('Confirm','确认')+' · '+label,bar);
+  save.type='submit';
+  if(input){
+    input.value=item.text;
+    input.rows=3;
+    input.required=true;
+    input.oninput=()=>{
+      const bytes=utf8.encode(input.value.trim()).length;
+      count.textContent=bytes+'/512 '+tr('UTF-8 bytes · one line','UTF-8 字节 · 仅限单行');
+      save.disabled=!bytes||bytes>512||/[\r\n]/.test(input.value);
+    };
+    input.oninput();
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(!form.isConnected||save.disabled)return;
+    save.disabled=true;
+    loadMemory({op,confirm:op,rev:data.rev,grant:data.grant,id:item.id,
+      text:input?input.value:item.text,category:category?category.value:item.category});
+  };
+  (input||bar.firstChild).focus();
+}
+async function loadMemory(change=null,last=''){
+  const id=++memorySerial, rows=el('memoryRows'), status=el('memoryStatus');
+  clearTimeout(memoryTimer);
+  if(change||!last){
+    rows.replaceChildren();
+    status.textContent=tr('Checking…','正在检查…');
+  }
+  try{
+    if(change)await signed('/memory',change);
+    if(id!==memorySerial)return;
+    const data=await signed('/memory',{op:'list'});
+    if(id!==memorySerial)return;
+    const current=JSON.stringify(data);
+    memoryTimer=setTimeout(()=>loadMemory(null,current),5000);
+    if(current===last)return;
+    rows.replaceChildren();
+    status.textContent=(change?tr('Updated. ','已更新。 '):'')+(data.writable?
+      tr('Approval saves a separate copy. Deleting a memory keeps past messages.','确认后将单独保存。删除记忆不会清除历史对话。'):
+      tr('Read only','只读'));
+    if(data.usage){
+      const {count,used,limit,budget}=data.usage;
+      node('p',tr('Visible entries','可见记录')+' '+count+'/'+limit+' · '+used+'/'+budget+
+        tr(' UTF-8 bytes. Check remaining capacity on Mac.',' UTF-8 字节。请在 Mac 查看剩余容量。'),rows);
+    }
+    if(!data.rows.length)node('p',tr('Nothing to review','暂无记录'),rows);
+    for(const item of data.rows.sort((a,b)=>b.updated-a.updated)){
+      const pending=item.state==='pending', card=node('article',undefined,rows);
+      node('small',(pending?'':'#'+item.id+' · ')+[item.category,item.source,item.origin].map(k=>memoryTerms[k]).join(' · ')+
+        ' · '+dateLabel(item.updated),card);
+      node('p',item.text,card);
+      if(item.conflicts?.length)node('p',tr('Compare with ','对比 ')+item.conflicts.map(k=>'#'+k).join(', '),card);
+      if(!data.writable)continue;
+      const actions=node('section',undefined,card,'replyBar');
+      function action(op,label,edit=false){
+        const trigger=button(actions,label,()=>reviewEntry(card,item,data,op,label,edit,trigger),'quiet');
+      }
+      if(pending){
+        action('approve',tr('Edit & remember','编辑并记住'),true);
+        action('dismiss',tr('Dismiss','忽略'));
+      }else{
+        if(item.source==='inferred')action('confirm',tr('Confirm as fact','确认为事实'));
+        if(!item.docs)action('edit',tr('Edit','编辑'),true);
+        action('forget',tr('Forget','忘记'));
+      }
+    }
+  }catch(error){
+    if(id!==memorySerial)return;
+    rows.replaceChildren();
+    if(['413','422'].includes(error.message)){
+      status.textContent=error.message==='413'?tr('Over 65,536 UTF-8 bytes. Shorten an entry.','超过 65,536 个 UTF-8 字节。请缩短内容。'):
+        tr('All 500 entries are used. Edit or forget one first.','已满 500 条。请先编辑或删除一条。');
+      button(rows,tr('Refresh','刷新'),()=>loadMemory());
+      return;
+    }
+    status.textContent=tr('Access or records changed. Reopen after checking Memory on Mac.','权限或内容有变化。请在 Mac 上检查记忆后重新打开。');
+  }
+}
 function reset(){
+  closeMemory();
+  el('memoryButton').hidden=true;
   clearState();grants=[];
   if(el('software').open)el('software').close();
   ++view;
@@ -86,6 +210,7 @@ function invite(message){
 function display(reply){
   legacyPackage=!!reply.legacyPackage;
   grants=reply.history||[];
+  el('memoryButton').hidden=!reply.memory;
   el('name').textContent=reply.name;
   el('tools').hidden=false;
   if(sessionStorage.getItem('lemma-result')){
