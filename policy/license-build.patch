@@ -1,0 +1,8 @@
+--- a/authority/proposal.mjs
++++ b/authority/proposal.mjs
+@@ -88,4 +88,5 @@
+   'scripts/build-mac.zsh':['82b017a24433547f4e2d0a66d73142b70093e6d1840deb7417b5e920c4d094a8',
+     '6cb58159ae330ed46053d4e5dc33693224e79ec63acdff9350f25b861543adc8',
++    '48be1f96def559a4e38dc46e35c2d38981e1f0e1fedc2df49eb103b7965e9626',
+     '52e56068dd98b08936f8ddc6e30e5c6436a4547df6d0044a9dbcd74f95271880'],
+   'scripts/test-mac.zsh':['cf6ee1c3cf452dbad210d5bebc53c5c29762683aa0ddaefdaef25aae9c704321',
