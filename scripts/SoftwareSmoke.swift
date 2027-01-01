@@ -11,9 +11,10 @@ import WebKit
       let config = WKWebViewConfiguration()
       config.websiteDataStore = .nonPersistent()
       let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 375, height: 667), configuration: config)
+      let css = try String(contentsOf: root.appendingPathComponent("style.css"), encoding: .utf8)
       let html = try String(contentsOf: root.appendingPathComponent(locale + "index.html"), encoding: .utf8)
         .replacingOccurrences(of: "<script src=\"/app.js\" defer></script>", with: "")
-        .replacingOccurrences(of: "<link rel=\"stylesheet\" href=\"/style.css\">", with: "")
+        .replacingOccurrences(of: "<link rel=\"stylesheet\" href=\"/style.css\">", with: "<style>" + css + "</style>")
       page.loadHTMLString(html, baseURL: URL(string: "https://demo.invalid/"))
       for _ in 0..<200 {
         if !page.isLoading, (try? await page.evaluateJavaScript("!!document.getElementById('software')")) as? Bool == true {
@@ -30,6 +31,17 @@ import WebKit
       const cn = document.documentElement.lang === 'zh-Hans';
       if (el('models').hidden || el('chosen').textContent !== (cn?'高质量':'Quality')) return false;
       if (el('historyButton').hidden || !el('titleBar').textContent.includes(cn?'临时':'Temporary')) return false;
+      if (!el('update').hidden || !el('settingsButton').getAttribute('aria-label')) return false;
+      if (!document.querySelector('link[rel=manifest]') || !document.querySelector('link[rel=apple-touch-icon]')) return false;
+      question.value='输入';
+      question.dispatchEvent(new Event('compositionstart'));
+      el('chat').requestSubmit();
+      if (liveKey || question.value!=='输入') return false;
+      question.dispatchEvent(new Event('compositionend'));
+      el('theme').value='dark';
+      el('size').value='large';
+      paint();
+      if(document.documentElement.dataset.theme!=='dark')return false;
       selected={id:'sample',title:'旅行',rev:2,source:''};
       timeline=[{id:'turn',seq:1,question:'Hello',status:'completed',answer:'**蓝色** <img src=x>',created:123}];
       renderTimeline(true);

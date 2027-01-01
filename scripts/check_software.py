@@ -23,7 +23,7 @@ def exercise(browser, language):
             return route.fulfill(path=ROOT / (path or language + "index.html"))
         body = route.request.post_data_json
         if path in ("pair", "resume"):
-            return route.fulfill(json={"name": "Demo"})
+            return route.fulfill(json={"name": "Demo", "updates": True})
         if path == "challenge":
             return route.fulfill(json={"nonce": "fixture"})
         if path == "channel":
@@ -46,6 +46,7 @@ def exercise(browser, language):
     page.goto("https://demo.invalid/")
     page.fill("#code", "0123456789")
     page.click("#pair button")
+    page.click("#settingsButton")
     page.click("#update")
     page.select_option("#channel", "rc")
     page.wait_for_function("document.querySelector('#channel').value === 'rc' && !document.querySelector('#channel').hidden")

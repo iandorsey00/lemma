@@ -34,7 +34,7 @@ For web assets, backend and native updates, show versions and release notes, con
 ## Phase 8 · Personalization and interaction
 
 - **8A (0.10.0-rc.1 draft)** [Scoped memory review](MEMORY.md) adds explicit retention, lifecycle controls, deterministic bilingual retrieval and independent paired grants. Verify native and iPhone consent, encrypted restoration and downgrade before rollout. Broader multilingual matching, inference dependency graphs and richer conflict classification remain future work.
-- **8B (high)** Refine iPhone and iPad layouts, themes, accessibility, keyboard handling, Home Screen support and instance icons. Add sidebar search, attachments, copy, regenerate, connection and generation states, full English and Simplified Chinese parity and a subtle project link.
+- **8B (0.11.0-rc.1 draft)** [Paired mobile experience](MOBILE.md) adds appearance settings, a responsive composer, Home Screen launch support and explicit browser replacement. Verify actual Safari storage, accessibility and keyboard behavior before release. Attachments and personalized launch icons remain deferred.
 - **8C (medium)** Add English and Mandarin dictation, push-to-talk, voice selection, spoken replies and optional continuous conversation. Prefer local processing and require consent for external audio.
 
 ## Phases 9 and 10

@@ -1,5 +1,7 @@
 # Lemma
 
+[Mobile experience and independent iPhone checks](MOBILE.md) · 0.11.0-rc.1 draft
+
 A friendly assistant with read-only access to local documents on macOS. Ask a question, then use the numbered passage references to check the answer. The controller supplies the references. The model can still misunderstand the evidence.
 
 ## Native Mac app

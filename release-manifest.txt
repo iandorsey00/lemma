@@ -1,10 +1,10 @@
 {
-  "version": "v0.10.0-rc.1",
+  "version": "v0.11.0-rc.1",
   "components": [
     "web",
     "worker"
   ],
   "schema": 1,
-  "en": "Optional memory review for Personal saved chats. Upgrade both clients and back up before enabling the new memory format on Mac. Disable it before downgrading.",
-  "zh": "可选的个人对话记忆审核。启用新记忆格式前请先升级两个客户端并备份。降级前请恢复旧格式。"
+  "en": "Mobile chat, appearance, accessible memory review and Home Screen support. Pairing a second browser requires explicit replacement.",
+  "zh": "改进移动聊天、外观、记忆审核与主屏幕支持。配对另一个浏览器需要明确确认替换。"
 }
