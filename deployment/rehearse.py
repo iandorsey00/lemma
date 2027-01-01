@@ -22,6 +22,7 @@ import web_release as web
 
 CANDIDATE = "62f1264ef488a2aabf0d833ff1f92274457b8e9d"
 TARGET = "v0.11.0-rc.1"
+TEST_BARRIER = "e0390f8e280fd490452f5feb674b1e732d43c019"
 LEGACY = "342da1b7ff37b76c7bc63ba814ef500157e5083d"
 BASE = "46e0ba9a9db69f05a6e69171bc03fe50a3e8402c"
 BOOT = "08a682e4c47ed8fd055b5981cba7bf962bd803c6"
@@ -85,9 +86,30 @@ class Journey(fixtures.Account):
             git("update-ref", "refs/heads/stable-"+version, commit)
             return commit
 
+        # Historical cancellation assertions raced their own background thread.
+        # Backport only #11's test synchronization into isolated fixture commits
+        # BEFORE proposal, CI simulation, authorization and signature.
+        def synchronized_fixture(original):
+            if self.direct or "--original-tests" in sys.argv:
+                return original
+            change = git("diff", "--no-color", MEMORY, TEST_BARRIER, "--", "test_history.py")
+            self.assertIn("+        self.assertTrue(replacement.wait(2))", change)
+            git("read-tree", original)
+            git("apply", "--cached", "-", data=(change+"\n").encode())
+            tree = git("write-tree")
+            self.assertEqual(git("diff", "--name-only", original, tree), "test_history.py")
+            if original == MEMORY:
+                self.assertEqual(git("rev-parse", tree+":test_history.py"),
+                                 git("rev-parse", TEST_BARRIER+":test_history.py"))
+            result = git("commit-tree", tree, "-p", original, "-m", "Fixture test synchronization")
+            git("update-ref", "refs/heads/test-"+original, result)
+            print("Test-only fixture", original, "→", result, flush=True)
+            return result
+
+        history, models, memory = map(synchronized_fixture, (HISTORY, MODELS, MEMORY))
         stable = promotion(RC, "v0.8.0")
-        stable_models = promotion(MODELS, "v0.9.1")
-        stable_history = promotion(HISTORY, "v0.9.0")
+        stable_models = promotion(models, "v0.9.1")
+        stable_history = promotion(history, "v0.9.0")
         subprocess.run(["/usr/bin/ssh-keygen", "-qt", "ed25519", "-N", "", "-f", "test"],
                        cwd=root, check=True, env=env)
         pin = (root/"test.pub").read_bytes()
@@ -172,10 +194,10 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
 
         ids = {}
         for tag, sha in [("v0.7.3", BOOT), ("v0.8.0-rc.1", RC), ("v0.8.0", stable),
-                         ("v0.9.0-rc.1", HISTORY)]:
+                         ("v0.9.0-rc.1", history)]:
             if self.direct and sha != BOOT:
                 break
-            if sha == HISTORY:
+            if sha == history:
                 self.assertFalse((self.app/"history.py").exists())
                 git("checkout", "--quiet", "--detach", HISTORY, cwd=checkout)
                 for scope, token in (("personal", "a"*32), ("work", "b"*32)):
@@ -183,7 +205,7 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
                     history_call(checkout, scope, op="rename", id=ids[scope], rev=1, title="Sample "+scope)
                 self.assertNotEqual(ids["personal"], ids["work"])
                 print("New desktop store with pre-history worker verified", flush=True)
-            real(["node", publisher if sha == HISTORY else ROOT/"deployment/publish-fixture.mjs", BASE, sha, tag],
+            real(["node", publisher if sha == history else ROOT/"deployment/publish-fixture.mjs", BASE, sha, tag],
                  cwd=root, env=env, check=True)
             self.assertFalse(web.JOB.exists())
             if sha == BOOT:
@@ -277,7 +299,7 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
             self.assertEqual(history_call(staged/"app", scope, staged, op="read", id=cid)["id"], cid)
         print("0.7.2 desktop controller and staged 0.9 reader verified", flush=True)
 
-        for tag, sha in (("v0.9.0", stable_history), ("v0.9.1-rc.1", MODELS)):
+        for tag, sha in (("v0.9.0", stable_history), ("v0.9.1-rc.1", models)):
             real(["node", publisher, BASE, sha, tag], cwd=root, env=env, check=True)
             ready = confirmed_install(sha, tag, recovery)
             self.live(tag)
@@ -300,8 +322,8 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
             self.assertEqual(history_call(checkout, scope, staged, op="read", id=cid)["title"], "Sample "+scope)
         print("Both 7C and 7E readers accepted both restored scopes", flush=True)
 
-        for tag, sha in (("v0.9.1", stable_models), ("v0.10.0-rc.1", MEMORY),
-                         ("v0.10.0", promotion(MEMORY, "v0.10.0")), (TARGET, CANDIDATE)):
+        for tag, sha in (("v0.9.1", stable_models), ("v0.10.0-rc.1", memory),
+                         ("v0.10.0", promotion(memory, "v0.10.0")), (TARGET, CANDIDATE)):
             real(["node", publisher, BASE, sha, tag], cwd=root, env=env, check=True)
             confirmed_install(sha, tag, recovery)
             self.live(tag)

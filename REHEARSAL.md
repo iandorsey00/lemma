@@ -17,6 +17,16 @@ Both journeys pin application [62f1264ef488a2aabf0d833ff1f92274457b8e9d](https:/
 3. In each route compare both packaged language pages with the actual license and notices. Use the installed worker copy and matching Mac-only controller in a separate disposable account. Preserve the primary key and RC grant. Add a temporary-chat-only peer. Require denial of peer update authority until the explicit supervisor refresh. Grant stable only, revoke and check primary survival. This checks the registry, not physical browser key storage. Chromium signature and desktop layout checks are in the application handoff.
 4. The kit and candidate regression suites separately inject interrupted downloads, builds, swaps, failed heartbeat, automatic rollback, missing backup, malformed formats and unsupported schemas. The signed journeys use a simulated healthy heartbeat and explicit downgrade. No deliberate failures on live services.
 
+### Historical test synchronization
+
+The old Stop test clears a replacement immediately, before its thread necessarily enters the fake model. An isolated 60-run sample reproduced three false failures in #9 and none in the integrated build. In the long route only, the temporary repository applies the test_history.py diff from #9 to #11 to the 0.9.0, 0.9.1 and 0.10.0 fixture series. The added barrier requires the replacement call before clear. It retains both cancellation and call-count assertions. Each changed tree is a new fixture SHA printed beside the original and reviewed and signed **after** the change. No runtime file or pinned CI script changes. Bootstrap and final candidate are always the exact reviewed Git objects. No test failure is retried automatically.
+
+To independently exercise the original intermediate RC commits and their original tests, use the following in the same full disposable checkout. This path retains the timing race and can fail. Never ignore an unexpected failure.
+
+```sh
+HOME="$(mktemp -d)" python3 -B deployment/rehearse.py --original-tests
+```
+
 ## Evidence boundaries
 
 1. The journey copies commit 342da1b through the historical packager and runs its isolated self-test. The legacy offer and updater come from the checked-in 0.7.1 historical fixture. A private bare Git store has the actual #2 08a682e, #1 1b264a0, #5 42de9e2, #8 4959837 #9 e5f66ba and the pinned integrated trees. The clone must include the pinned application commits. Stable promotions are fixture-only manifest changes. These historical pins intentionally do not follow moving PR heads. If history is missing, fetch the reviewed history in the development clone first.
@@ -32,7 +42,7 @@ From 0.9 onward the rehearsal uses a disposable signer source copy with [pending
 
 Run #5’s separate conversation browser checks for temporary mode, reconnect and revocation. Check both authorized and revoked states for each private source. Verify restored titles, searches, citations and exports with grants off before enabling the paired browser. The service does not persist summaries. Clearing the latest temporary job is best effort over the network with an in-memory timeout.
 
-After the first staged restore, the journey checks the stable 0.9.0 fixture and installs the actual #8 candidate. Both readers must open fresh Personal and Work restores, including a persisted Fast preference in #8. The rehearsal compares the offline migration excerpt byte-for-byte with the pinned #8 implementation and checks the schema definitions against #5. Any drift requires review before updating the fixture.
+After the first staged restore, the journey checks the stable 0.9.0 fixture and installs the #8 runtime. Both readers must open fresh Personal and Work restores, including a persisted Fast preference in #8. The rehearsal compares the offline migration excerpt byte-for-byte with the pinned #8 implementation and checks the schema definitions against #5. Any drift requires review before updating the fixture.
 
 ## Memory integration
 
