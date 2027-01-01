@@ -10,7 +10,7 @@ Existing installations should start with [deployment](DEPLOYMENT.md), [recovery]
 
 ## License
 
-[MIT](LICENSE) covers owner-controlled generic software, plugin infrastructure, examples and documentation. Models and third-party assets retain their own terms. Private configurations and artwork stay separate. No trademark rights or endorsement are granted. See [distribution notices](THIRD_PARTY_NOTICES.md), About on Mac or Settings in the paired web app.
+[MIT](LICENSE) covers owner-controlled generic software, plugin infrastructure, examples and documentation. Models and third-party assets retain their own terms. Private configurations and artwork stay separate. No trademark rights or endorsement are granted. See [distribution notices](THIRD_PARTY_NOTICES.md), About on Mac, the pairing screen or Settings in the paired web app. The historical maintenance bridge predates these notices. Review its distribution rights separately.
 
 ## Native Mac app
 
@@ -183,7 +183,7 @@ Use Lemma → Check for Updates or open Updates in the sidebar. Daily checks are
 
 For a local build, set LEMMA_RELEASE_KEY to a trusted Ed25519 public key file before running the build script. Without a pinned key only checking is available. Install the app in ~/Applications. The installer needs Xcode tools, Git, OpenSSH and the original Python installation. After approval it verifies the tag before checkout, runs offline tests, builds locally, checks the bundle identity and version, signs locally, backs up the previous app in ~/Library/Application Support/Lemma/Backups and restarts. Save any draft first. Updates leave the development checkout untouched.
 
-Maintainers should bump both version fields in macOS/Info.plist, review the commit and use an SSH-signed annotated Git tag matching the short version. Keep the signing key outside the repository. Signing a release authorizes its code to run on machines that trust this key.
+Follow [independent release authorization](RELEASES.md#preparing-authorizing-and-publishing). The web manifest includes the exact RC suffix. The native short version omits it. Check the immutable reviewed commit and independent public pin before installation.
 
 ## Private Safari chat preview
 
@@ -252,7 +252,7 @@ Follow [release operations](RELEASES.md) to install the approved 0.7.3 maintenan
 
 Test in an isolated macOS account first. Stage a complete reviewed worker package using `web_release.package` with the existing pinned key and compiled verifier. Build the matching native app separately. Keep a backup of the previous app directory. Run `LEMMA_LOOPBACK_TEST=1 sh scripts/check.sh` on macOS. Check `status` and `check-chat` with Ollama running. Pair over private Serve, verify temporary chat, then grant one source at a time using fictional, distinct Personal, Work and second-account markers. Check citations, inference labels and absence of unrelated markers. Try both English and Simplified Chinese. Import a file and a folder, edit an original, verify the snapshot, then remove it and check that it disappears from retrieval. Disable access mid-answer, then re-pair and verify grants are empty. Repeat after user switching and service restart.
 
-For rollback, turn access off, run the installed worker's `stop` command, restore the previous Remote/app directory and run its `start` and `pair` commands. Keep the private parent directory and account stores in place. A signed release is required for distribution through the web updater.
+Follow [recovery and downgrade preparation](RECOVERY.md#rollback) before replacing code. The local stop command revokes pairings. Older workers cannot revoke additional device records. Never restore a saved trust registry.
 
 ## Instances and updates
 
@@ -277,7 +277,7 @@ For web updates, provision the initial Remote/app using web_release.package with
 
 ## Remote development
 
-Use the development branch for Codex Cloud tasks. Run `sh scripts/check.sh` in a fresh checkout with Python 3.12 and Node 22. No setup downloads, model, secrets, real data or access to a Mac are required for Linux tests. GitHub Actions also builds the native application and runs isolated controller tests on macOS. Review changes before merging. Only a maintainer with the offline signing key should publish a release.
+Use the development branch for Codex Cloud tasks. Run `sh scripts/check.sh` in a fresh checkout with Python 3.12 and Node 22. No setup downloads, model, secrets, real data or access to a Mac are required for Linux tests. GitHub Actions also builds the native application and runs isolated controller tests on macOS. Review changes before merging. Publication requires independent owner approval and the trusted release authority.
 
 ### Portable instance artwork
 

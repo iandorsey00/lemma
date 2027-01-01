@@ -16,6 +16,10 @@ The eleven starting PRs were open drafts, mergeable individually at inspection. 
 | [#10](https://github.com/iandorsey00/lemma/pull/10) | feature/history-recovery → feature/memory-recovery | [478baf93a3](https://github.com/iandorsey00/lemma/commit/478baf93a32e0068e33c2d192038a3f8ffe19fd8) | [5b4fefe5d8](https://github.com/iandorsey00/lemma/commit/5b4fefe5d83ec1c1b6ce985f4a22eefa3f3ed448) | Memory restore validation | [push](https://github.com/iandorsey00/lemma/actions/runs/53169408794) [push](https://github.com/iandorsey00/lemma/actions/runs/53169408802) [PR](https://github.com/iandorsey00/lemma/actions/runs/53169413977) [PR](https://github.com/iandorsey00/lemma/actions/runs/53169414021) |
 | [#11](https://github.com/iandorsey00/lemma/pull/11) | feature/advanced-memory → feature/mobile-experience | [e0390f8e28](https://github.com/iandorsey00/lemma/commit/e0390f8e280fd490452f5feb674b1e732d43c019) | [e5f66ba52a](https://github.com/iandorsey00/lemma/commit/e5f66ba52ab482f46b865f2b2edebd1ea9abd85f) | Phone web client | [push](https://github.com/iandorsey00/lemma/actions/runs/53170411576) [PR](https://github.com/iandorsey00/lemma/actions/runs/53170448594) |
 
+## RC correction
+
+Use the open `fix/rc1-acceptance` review against dev/instances for candidate eligibility. Its parent is #13 at `62f1264ef488a2aabf0d833ff1f92274457b8e9d`. Review just the corrections with `git diff 62f1264 HEAD`. Keep the experimental worker in #15 separate. The matching `fix/rc1-recovery` kit builds on #14 at `73fda68b2536fde1c97458ca5bf6447f21618f73`. The kit pins the application for disposable rehearsal only. The original stack follows for ancestry.
+
 ## Integration recommendation
 
 - Preserve the independently reviewable 0.7.3 bootstrap at #2. Its commit is already an ancestor of #1. No second application of its diff is needed.

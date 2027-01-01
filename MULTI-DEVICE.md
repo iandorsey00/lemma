@@ -34,3 +34,11 @@ Use a disposable account and separate browser profiles. Verify an existing prima
 ```zsh
 HOME="$(mktemp -d)" python3 -Bm unittest -v test_devices test_trusted test_history test_memory_privacy
 ```
+
+### Recovery without replacing a credential
+
+This candidate uses the existing page-based nonexportable P-256 key pair. Enrollment needs secure storage and Web Locks to serialize tabs. It checks for an existing identity under the lock, commits the original record format, then reads back and proves the matching keys before submitting a code. Existing interrupted pending records remain readable. No post-enrollment key promotion is needed. A lost response may mean the Mac already accepted the request. Use **Check this browser** or reopen the same profile before requesting a new code. Check the Mac first if replacing an inactive key. The short status label is local. Never report codes, keys, private URLs or chat contents.
+
+Returning to the foreground rechecks permissions and updates the open list. Hidden or obsolete list responses are discarded. An unavailable chat can require a fresh grant snapshot without a second pairing. For the evidence and controlled retest see [physical verification](RELEASE-CHECKLIST.md#focused-physical-retest-for-the-rc-correction).
+
+Follow [single-browser preparation](RECOVERY.md#single-browser-boundary) before **any** planned return to an earlier series, including the first rollback after a bridge upgrade.

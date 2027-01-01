@@ -31,11 +31,45 @@ Each command signs a fresh challenge, origin, route and exact body using the pai
 
 ## Preparing, authorizing and publishing
 
-- **Prepare.** Set the plist base version, release-manifest.txt version, English and Chinese notes, schema and components. List required top-level modules in web_modules.txt. For example, a candidate tag v0.8.0-rc.1 uses plist 0.8.0. Prepare a separate reviewed stable manifest commit for v0.8.0. Require Linux and macOS checks on the exact SHA. The manual Prepare unsigned release review workflow records SHA and blob hashes without signing, writing refs or running candidate code. Manual dispatch requires the workflow on the default branch. Until then review the same blobs and CI on GitHub. No change to main is required to test the worker.
-- **Authorize.** Have a human independently compare the full SHA, diff, module list, tag and manifest against the approved review. An existing trusted device can use Git SSH signing with the private key matching the installed pin, for example `git -c gpg.format=ssh -c user.signingkey="$SIGNING_KEY_PATH" tag -s "$TAG" "$REVIEWED_SHA" -m "$TAG"` after approval. Verify the annotated tag against the pinned public key on an independent checkout. Publish only that exact reviewed tag with separate authorization. Protect v* refs against replacement and deletion. Record the signed tag object ID, commit, toolchain versions, checks and manifest hashes. The Mac rebuilds from the verified commit. Compiled binaries can vary by toolchain.
-- **Install.** The paired owner checks and confirms the exact offer separately. Pull requests, passing CI, channel changes and published tags cannot initiate installation.
+### Owner review before any use of a signing credential
 
-For phone-operated signing, provision an independent signing service or dedicated signing device with a compatible non-exportable Ed25519 key and an SSH Git-tag signing interface. Use a separately administered workflow with a protected release environment, required human reviewers, no self-review and deployment restrictions to a protected ref. Verify plan support first. Require a short-lived OIDC identity scoped to that environment, repository and reviewed workflow. Have the signer independently check approvals, exact commit, protected ref, CI, manifest, version uniqueness and human confirmation of the digest on a trusted device. Restrict publication to that tag. Keep PR jobs read-only. Never supply the production key to Actions, Codex, a build artifact or an incoming checkout. The included workflow only prepares review information. This external signer is a provisioning step, not an existing service.
+1. Keep the maintenance bridge and application as two separate open, same-repository PRs against `dev/instances`. Compare the current base and full head SHA with the independently reviewed values. Both exact **push** jobs from `.github/workflows/check.yml` must pass. A successful synthetic PR merge job alone is insufficient. Freeze on any changed commit, rerun, base, manifest or build digest until reviewed again.
+2. Compare the manifest, module list, plist and changes in a clean development clone. The app's manual workflow takes the commit only and produces unsigned hashes. The separate operations workflow also takes a PR number. Manual dispatch requires the corresponding workflow on the default branch. The isolated authority can reconstruct its own proposal directly. No CI artifact grants authority.
+3. Use the existing independently verified **public** Ed25519 pin. Compare the fingerprint against an offline record for the intended account. A matching key name, GitHub badge, Apple ad hoc signature or passkey is insufficient. The browser's P-256 credential is unrelated. Stop if the approved signer cannot use the matching private key. Never generate a replacement, copy private material into a checkout or substitute the key from a candidate.
+
+Read-only checks in a clean clone with the intended application head checked out and a current origin tracking ref follow. Run the public fingerprint check separately on the intended Mac.
+
+```zsh
+(
+  set -eu
+  git rev-parse HEAD origin/dev/instances
+  git merge-base --is-ancestor origin/dev/instances HEAD
+  git diff --stat origin/dev/instances HEAD
+  git show HEAD:release-manifest.txt
+  for file in release-manifest.txt web_modules.txt macOS/Info.plist scripts/build-mac.zsh; do
+    git show "HEAD:$file" | shasum -a 256
+  done
+  git ls-remote --tags --refs origin refs/tags/v0.7.3 refs/tags/v0.11.0-rc.1
+)
+```
+
+```zsh
+ssh-keygen -lf "$HOME/Library/Application Support/Lemma/Remote/app/release.pub"
+```
+
+An existing intended tag requires reconciliation with the audit record. Never delete, force or recreate it. A previously approved bridge tag is expected by the time the RC is reviewed. Check the entire tag list for higher stable versions before the legacy update.
+
+### Independent authorization
+
+Use the owner-controlled isolated signer and [operations guide](https://github.com/iandorsey00/lemma/blob/fix/rc1-recovery/AUTHORIZATION.md) at the reviewed kit SHA. Practice first, including rejection. The production **Sign and publish** action authorizes both operations together. Do not use it with permission only to prepare or only to sign. Check the private HTTPS origin, exact proposal digest, repository, PR, SHA, version, channel, CI, scope, rollback and bilingual notes before confirming with the enrolled passkey. Reconcile interruptions against the stored object and remote ref before retrying.
+
+The only maintenance target here is stable `v0.7.3` on #2. Review `v0.11.0-rc.1` separately with channel `rc`, plist base `0.11.0`, schema 1 and components web and worker. The native updater only discovers stable tags. Never derive the RC tag from the plist or tag a branch name. Stable promotion needs a new manifest, commit, checks and approval. The candidate build hash requires separate policy review. See [approval order](RELEASE-PLAN.md).
+
+If the independent service is unavailable, defer publication. An explicitly approved offline bridge procedure would need a trusted isolated device, the same pin, independent review of the immutable object and separate publication approval. A raw Git signing command bypasses the dashboard checks. Do not substitute one for authorization.
+
+### After an authorized publication
+
+Check a fresh fetch of the exact tag ref against the approved annotated **tag object ID**, its embedded tag name, direct commit target and independent pin. The worker verifies an SSH signature in namespace `git`, principal `lemma`. A lightweight tag or signed commit alone cannot pass. Keep the tag object ID distinct from the commit SHA and the manifest SHA-256. Record all three. Require a fresh eligible browser offer and separate installation confirmation. Never distribute credentials with builds.
 
 Keep a protected offline recovery copy of the signing material. A new key requires independently authenticated local pin replacement on each account and a tested recovery backup. Signed packages preserve the installed pin. If a key is compromised, revoke update access, suspend publication and restore verified code and a trusted pin locally before re-enabling.
 
@@ -43,7 +77,7 @@ Keep a protected offline recovery copy of the signing material. A new key requir
 
 The supervisor lives outside app and the queue survives browser and worker restarts. It builds in a private temporary directory, verifies the candidate again, compiles the browser verifier, runs unit tests and self-test, and exchanges directories atomically on macOS. The previous tree stays in previous-*/app. A fresh worker must report the expected version after startup, validate the Tailscale identity and see its loopback proxy in Serve status within 120 seconds. Failure exchanges the previous directory back, restarts only the web LaunchAgent and checks health again. A network outage may leave the previous code restored with an unconfirmed health status. The heartbeat checks local service readiness. Confirm end-to-end reachability from the phone.
 
-For intentional rollback use **Review rollback**, verify the local backup digest and version and confirm. Only the recorded previous copy eligible for this channel is offered. Keep recovery files private. A stale or failed check can be retried. For a stalled queue check login session, disk space, Login Items, Python path, Tailscale and the two per-user agents. The recovery copy is deliberately independent. Review and refresh it locally when changing its protocol or interpreter. Avoid a simultaneous legacy Mac web update during deployment.
+Complete [downgrade preparation](RECOVERY.md#rollback) first. For intentional rollback use **Review rollback**, verify the local backup digest and version and confirm. Only the recorded previous copy eligible for this channel is offered. Keep recovery files private. A stale or failed check can be retried. For a stalled queue check login session, disk space, Login Items, Python path, Tailscale and the two per-user agents. The recovery copy is deliberately independent. Review and refresh it locally when changing its protocol or interpreter. Avoid a simultaneous legacy Mac web update during deployment.
 
 If local recovery is necessary, disable update permission, unload the account's recovery and remote LaunchAgents, preserve the failed tree and job record, restore the verified previous app directory with its original pin and reload the agents after reconciling the interrupted job. Preserve trust.json and the rest of Remote. A cold FileVault boot still requires an authorized login. Avoid remote deployment during unresolved power or login issues.
 
