@@ -8,6 +8,20 @@ import re
 KINDS = {"project", "interest", "preference", "relationship", "fact"}
 MAX_ITEMS = 50
 MAX_BYTES = 4096
+ADVANCED_ITEMS = 500
+ADVANCED_BYTES = 65536
+FILE_LIMIT = 2 * 1024 * 1024
+
+
+class CapacityError(ValueError):
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+def usage(items):
+    return dict(count=len(items), used=sum(len(v["text"].encode()) for v in items.values()),
+                limit=ADVANCED_ITEMS, budget=ADVANCED_BYTES)
 
 
 def valid_text(text):
@@ -19,11 +33,9 @@ def valid_text(text):
     )
 
 
-def validate_legacy(data):
+def validate_legacy(data, *, advanced=False):
     if not isinstance(data, dict) or set(data) != {"revision", "items"}:
         raise ValueError("Unexpected memory format.")
-    if len(json.dumps(data, ensure_ascii=False, indent=2).encode()) > 32768:
-        raise ValueError("Memory file too large.")
     rev, items = data["revision"], data["items"]
     if type(rev) is not int or rev < 0 or not isinstance(items, dict):
         raise ValueError("Invalid memory version.")
@@ -47,11 +59,15 @@ def validate_legacy(data):
             or type(item["docs"]) is not bool
         ):
             raise ValueError("Invalid saved memory.")
-    if (
-        len(items) > MAX_ITEMS
-        or sum(len(v["text"].encode()) for v in items.values()) > MAX_BYTES
-    ):
-        raise ValueError("Memory full. Review /memories and forget an item first.")
+    stats = usage(items)
+    if not advanced:
+        if (stats["count"] > MAX_ITEMS or stats["used"] > MAX_BYTES
+                or len(json.dumps(data, ensure_ascii=False, indent=2).encode()) > 32768):
+            raise CapacityError("legacy", "Legacy limit exceeded. Resolve entries over 50 records or 4096 text bytes first.")
+    elif stats["count"] > ADVANCED_ITEMS:
+        raise CapacityError("count", "All 500 slots are full. Edit, replace or forget a record.")
+    elif stats["used"] > ADVANCED_BYTES:
+        raise CapacityError("bytes", "Memory text exceeds 65536 UTF-8 bytes. Shorten it or forget a record.")
 
 
 CATEGORIES = ("identity", "preference", "knowledge", "episodic", "inference")
@@ -67,7 +83,7 @@ def validate(data, scope="personal"):
     require(set(data) == {"schema", "scope", "revision", "items", "meta", "policy",
                           "since", "dismissed", "muted"})
     require(type(data["schema"]) is int and data["schema"] == 2 and data["scope"] == scope)
-    validate_legacy(dict(items=data["items"], revision=data["revision"]))
+    validate_legacy(dict(items=data["items"], revision=data["revision"]), advanced=True)
     require(data["policy"] in POLICIES and type(data["since"]) is int)
     require(type(data["dismissed"]) is list and len(data["dismissed"]) <= 256 and
             all(re.fullmatch("[a-f0-9]{64}", x) for x in data["dismissed"]))
@@ -86,7 +102,18 @@ def validate(data, scope="personal"):
         require(m["replaces"] == "" or (m["replaces"].isdecimal() and int(m["replaces"]) < int(key)))
         require((m["chat"] == "" and m["turn"] == "") or
                 (re.fullmatch("[a-f0-9]{32}", m["chat"]) and re.fullmatch("[a-f0-9-]{32,36}", m["turn"])))
-    require(len(json.dumps(data, ensure_ascii=False, indent=2).encode()) <= 131072)
+    require(len(json.dumps(data, ensure_ascii=False, indent=2).encode()) <= FILE_LIMIT)
+
+
+def restrict(data):
+    """Join the two restriction signals after validation, including older v2 files.
+
+    source carries verification for legacy readers. Category can tighten it.
+    Only the explicit confirm operation may release a tentative record.
+    """
+    for key, meta in data.get("meta", {}).items():
+        if meta["category"] == "inference":
+            data["items"][key]["source"] = "inferred"
 
 
 def decode(text, scope):
@@ -97,4 +124,5 @@ def decode(text, scope):
     data = json.loads(text, object_pairs_hook=unique)
     require(type(data) is dict)
     validate(data, scope)
+    restrict(data)
     return data

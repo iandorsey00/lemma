@@ -278,3 +278,46 @@ snapshot.snapshot("backup", "account", Path(sys.argv[1]), Path(sys.argv[2]))
         with self.assertRaises(ValueError):
             snapshot("restore","account",self.backup,self.staged)
         self.assertFalse(self.staged.exists())
+
+    def test_capacity_and_restricted_inference_on_old_and_new_archives(self):
+        import hashlib
+        path = CONFIG/"memory-personal.json"
+        source = self.home/path
+        data = dict(revision=500,items={},scope="personal",schema=2,meta={},policy="explicit",
+                    since=1,muted=[],dismissed=[])
+        for i in range(500):
+            key = str(i+1)
+            data["items"][key] = dict(text=f"{i:03}"+"茶"*42+"x"*(2+(i<36)), source="confirmed", docs=False)
+            data["meta"][key] = dict(category="knowledge" if i else "inference",origin="edited",
+                state="active",chat="",turn="",pinned=False,created=1,updated=1,expires="",review="",replaces="")
+        raw = json.dumps(data,ensure_ascii=False,indent=2)
+        source.write_text(raw)
+        snapshot("backup","account",self.home,self.backup)
+        self.assertEqual(source.read_text(),raw)
+        def check(root):
+            items = json.loads((root/path).read_text())["items"]
+            self.assertEqual(len(items),500)
+            self.assertEqual(items["1"]["source"],"inferred")
+            self.assertEqual(items["2"]["source"],"confirmed")
+        check(self.backup)
+        snapshot("restore","account",self.backup,self.staged)
+        check(self.staged)
+        # Historical digest must still be enforced even if the repair yields the same output.
+        (self.backup/path).write_text(raw)
+        dest = self.root/"older"
+        with self.assertRaises(ValueError):
+            snapshot("restore","account",self.backup,dest)
+        self.assertFalse(dest.exists())
+        index = self.backup/"inventory"
+        inventory = json.loads(index.read_bytes())
+        inventory["files"][str(path)][0] = hashlib.sha256(raw.encode()).hexdigest()
+        index.write_text(json.dumps(inventory))
+        snapshot("restore","account",self.backup,dest)
+        check(dest)
+        self.assertEqual((self.backup/path).read_text(),raw)
+        data["items"]["1"]["text"] += "x"
+        source.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            snapshot("backup","account",self.home,self.root/"invalid")
+        self.assertFalse((self.root/"invalid").exists())
+        check(self.staged)
