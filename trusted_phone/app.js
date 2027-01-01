@@ -4,40 +4,91 @@ const el=id=>document.getElementById(id);
 const statusMessage=text=>{
   el('status').textContent=navigator.onLine?text:tr('Offline · Check your connection','离线 · 请检查网络');
 };
-let key, db, view=0;
-const b64=buffer=>btoa(String.fromCharCode(...new Uint8Array(buffer)));
+let view=0, agent, slots, activeSlot=0, enrolling=false;
 const utf8=new TextEncoder();
-function database(){
-  return new Promise((resolve,reject)=>{
-    const req=indexedDB.open('lemma-trust',1);
-    req.onupgradeneeded=()=>req.result.createObjectStore('keys');
-    req.onsuccess=()=>resolve(req.result);
-    req.onerror=()=>reject(req.error);
-  });
+class KeyFailure extends Error {}
+// Keep CryptoKey serialization, IndexedDB and signing in a dedicated worker.
+// The watchdog can retire that worker only while the page itself can run.
+function keyAgent(){
+  let worker;
+  try{worker=new Worker('/pairing.js')}catch{throw new KeyFailure('worker')}
+  const requests=new Map();
+  let serial=0, closed=false;
+  function close(reason='worker'){
+    if(closed)return;
+    closed=true;
+    worker.terminate();
+    for(const task of requests.values()){
+      clearTimeout(task.timer);
+      task.reject(new KeyFailure(reason==='timeout'?task.stage+'-timeout':reason));
+    }
+    requests.clear();
+  }
+  worker.onerror=e=>{e.preventDefault();close()};
+  worker.onmessageerror=()=>close();
+  worker.onmessage=({data})=>{
+    const task=requests.get(data.id);
+    if(!task)return;
+    if(data.phase){
+      if(['open','read','write','commit','delete','verify','support','lock','changed','generate','sign'].includes(data.phase))
+        task.stage=data.phase;
+      return;
+    }
+    clearTimeout(task.timer);
+    requests.delete(data.id);
+    if(data.failed)task.reject(new KeyFailure(task.stage));
+    else task.resolve(data.value);
+  };
+  function request(op,fields={}){
+    return new Promise((resolve,reject)=>{
+      if(closed)return reject(new KeyFailure('worker'));
+      const id=++serial;
+      const timer=setTimeout(()=>close('timeout'),10000);
+      requests.set(id,{resolve,reject,timer,stage:'worker'});
+      try{worker.postMessage({op,id,...fields})}catch{close()}
+    });
+  }
+  return {request,close};
 }
-function stored(value,slot='browser'){
-  return new Promise((resolve,reject)=>{
-    const tx=db.transaction('keys',value===undefined?'readonly':'readwrite');
-    const store=tx.objectStore('keys');
-    const req=value===undefined?store.get(slot):value===null?store.delete(slot):store.put(value,slot);
-    tx.oncomplete=()=>resolve(req.result);
-    tx.onabort=()=>reject(tx.error);
-  });
+function keyProblem(error){
+  const reason=error.message;
+  const message=reason==='support'?
+    tr('This browser lacks secure coordination between tabs. Try updated Safari.',
+       '此浏览器不支持安全的标签页协调。请尝试更新版 Safari。'):
+    reason==='changed'||reason.startsWith('lock')?
+    tr('Another tab may have changed this pairing. Close other tabs and check again.',
+       '其他标签页可能更改了配对。请关闭其他标签页并重新检查。'):
+    reason.startsWith('generate')||reason.startsWith('sign')||reason.startsWith('verify')?
+    tr('This browser could not verify its secure key. Check the device on your Mac before pairing again.',
+       '浏览器无法验证安全密钥。请先在 Mac 上检查设备，再尝试配对。'):
+    tr('Secure browser storage is unavailable or stalled. Try regular Safari with website data enabled. Check the device on your Mac before retrying.',
+       '安全存储不可用或无响应。请使用允许网站数据的 Safari 普通窗口。重试前请在 Mac 上检查设备。');
+  checkAgain(message+' ['+reason+']');
+}
+function checkAgain(message){
+  invite(message);
+  el('pair').hidden=true;
+  el('checkTrust').hidden=false;
 }
 async function post(path,body,extra={},keepalive=false){
-  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...extra},
-    body,keepalive,cache:'no-store',credentials:'omit',redirect:'error'});
-  if(!r.ok) throw new Error(String(r.status));
-  return r.json();
+  const bounded=['/challenge','/pair','/resume'].includes(path);
+  const controller=bounded?new AbortController():null;
+  const timer=bounded?setTimeout(()=>controller.abort(),15000):null;
+  try{
+    const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...extra},
+      body,keepalive,cache:'no-store',credentials:'omit',redirect:'error',signal:controller?.signal});
+    if(!r.ok)throw new Error(String(r.status));
+    return await r.json();
+  }finally{clearTimeout(timer)}
 }
 async function preparePost(path,data){
-  const pair=key;
+  const signer=agent,index=activeSlot,expected=slots?.[index];
+  if(!signer||!expected)throw new KeyFailure('worker');
   const {nonce}=await post('/challenge','{}');
   const body=JSON.stringify(data);
   const bytes=utf8.encode(['Lemma/1',location.origin,path,nonce,body].join('\n'));
-  const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,bytes);
-  const headers={'X-Lemma-Key':b64(await crypto.subtle.exportKey('raw',pair.publicKey)),
-    'X-Lemma-Nonce':nonce,'X-Lemma-Signature':b64(sig)};
+  const sig=await signer.request('sign',{index,expected,bytes});
+  const headers={'X-Lemma-Key':expected,'X-Lemma-Nonce':nonce,'X-Lemma-Signature':sig};
   return (keepalive=false)=>post(path,body,headers,keepalive);
 }
 async function signed(path,data){
@@ -60,6 +111,8 @@ function leavePage(){
   // Hand the browser a ready-to-send request. Unload may interrupt signing.
   if(cleanupPost)cleanupPost(true).catch(()=>{});
   reset();
+  agent?.close();
+  enrolling=false;
 }
 let memorySerial=0, memoryTimer;
 function closeMemory(){
@@ -242,6 +295,9 @@ function reset(){
 function invite(message){
   reset();
   el('pairing').hidden=false;
+  el('checkTrust').hidden=true;
+  el('pair').hidden=false;
+  el('pair').querySelector('button').disabled=false;
   statusMessage(message);
 }
 function display(reply){
@@ -291,53 +347,97 @@ function display(reply){
   showHint();sizeComposer();
   statusMessage(tr('Connected to Mac','已连接 Mac'));
 }
+async function knownBrowser(id){
+  // Older clients may have lost the pairing response before promoting pending.
+  // Retain either identity in its original slot. No post-enrollment writes.
+  for(const [index,publicID] of slots.entries()){
+    if(!publicID||id!==view)continue;
+    activeSlot=index;
+    try{return await signed('/resume',{device:true})}
+    catch(error){if(error.message!=='401')throw error}
+  }
+}
 async function resume(){
+  if(enrolling)return;
   reset();
   const id=view;
+  agent?.close();
+  slots=null;
   try{
-    if(!db) db=await database();
-    key=await stored();
-    const pendingPair=await stored(undefined,'pending');
-    let result;
-    if(key){
-      try{result=await signed('/resume',{device:true})}
-      catch(error){if(!pendingPair||error.message!=='401')throw error}
-    }
-    if(!result&&pendingPair){
-      // An interrupted enrollment may have succeeded on the Mac.
-      key=pendingPair;
-      result=await signed('/resume',{device:true});
-      await stored(key);
-    }
-    if(pendingPair)await stored(null,'pending');
-    if(!result)return invite(tr('Authorization required','需要授权'));
+    agent=keyAgent();
+    const loaded=await agent.request('load');
+    if(id!==view)return;
+    slots=loaded;
+    const result=await knownBrowser(id);
+    if(id!==view)return;
+    if(!result)return invite(slots.some(Boolean)?
+      tr('No active pairing found. Check this browser on your Mac before using a fresh code.',
+         '未找到有效配对。请先在 Mac 上检查此浏览器，再使用新的配对码。'):
+      tr('Authorization required','需要授权'));
     let pending;
     try{pending=sessionStorage.getItem(cleanupKey)}catch{}
     if(pending&&id===view)await discard(pending);
     if(id===view)display(result);
   }catch(e){
     if(id!==view)return;
-    if(e.message==='401')invite(tr('Pair again using a fresh Mac code.','请在 Mac 上获取新的配对码，重新配对。'));
-    else {statusMessage(tr('Reconnecting · Check Tailscale and your Mac','重新连接中 · 请检查 Tailscale 和 Mac'));later(5000)}
+    if(e instanceof KeyFailure)return keyProblem(e);
+    statusMessage(tr('Reconnecting · Check Tailscale and your Mac','重新连接中 · 请检查 Tailscale 和 Mac'));
+    later(5000);
   }
 }
+el('checkTrust').onclick=resume;
 el('pair').onsubmit=async e=>{
   e.preventDefault();
+  if(enrolling||el('pairing').hidden||el('pair').hidden||!slots)return;
+  const code=el('code').value;
+  if(!/^[0-9]{10}$/.test(code))return;
+  el('code').value='';
   const button=e.target.querySelector('button');
-  button.disabled=true;
+  enrolling=button.disabled=true;
   const id=view;
+  let sent=false;
   try{
-    const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']);
-    await stored(pair,'pending');
-    key=await stored(undefined,'pending');
-    if(!key || key.privateKey.extractable)throw new Error('storage');
-    const code=el('code').value;
-    const reply=await signed('/pair',{code});
-    await stored(key);
-    await stored(null,'pending');
-    if(view===id)display(reply);
-  }catch{statusMessage(tr('Pairing failed. Use regular Safari and check your Mac code.','配对失败。请使用 Safari 普通浏览窗口，并核对 Mac 上的配对码。'))}
-  finally{button.disabled=false;el('code').value=''}
+    if(slots.some(Boolean)){
+      const resolved=await knownBrowser(id);
+      if(id!==view)return;
+      if(resolved)return display(resolved);
+      if(!confirm(tr('This browser has an inactive key. Replace it only after checking the device list on your Mac.',
+                     '此浏览器有未启用的密钥。请先检查 Mac 上的设备列表，再确认替换。')))return;
+    }
+    statusMessage(tr('Checking secure key storage…','正在检查安全密钥存储…'));
+    const expected=await agent.request('create',{expected:slots});
+    if(id!==view)return;
+    // A separate worker and connection must read and prove the committed key.
+    agent.close();
+    agent=keyAgent();
+    const loaded=await agent.request('load');
+    if(id!==view)return;
+    if(!expected||loaded[0]!==expected||loaded[1])throw new KeyFailure('verify');
+    slots=loaded;
+    activeSlot=0;
+    statusMessage(tr('Contacting your Mac…','正在联系 Mac…'));
+    const submit=await preparePost('/pair',{code});
+    if(id!==view)return;
+    sent=true;
+    const reply=await submit();
+    if(id===view)display(reply);
+  }catch(error){
+    if(id!==view)return;
+    if(error instanceof KeyFailure)return keyProblem(error);
+    if(sent&&error.message==='403'){
+      checkAgain(tr('Code or device rejected. Check pairing on your Mac before retrying. [rejected]',
+                    '配对码或设备被拒绝。请先在 Mac 上检查配对。 [rejected]'));
+    }else if(sent){
+      checkAgain(tr('Pairing result unknown. Check this browser before requesting another code. [response]',
+                    '配对结果未知。请先检查此浏览器，再申请新配对码。 [response]'));
+    }else{
+      checkAgain(tr('Could not reach your Mac. Check Tailscale and try again. [challenge]',
+                    '无法连接 Mac。请检查 Tailscale 后重试。 [challenge]'));
+    }
+  }finally{
+    enrolling=button.disabled=false;
+    el('code').value='';
+  }
 };
 // Saved data stays in this page's memory. The Mac owns order, status and permissions.
 const uid=()=>crypto.randomUUID();
@@ -588,6 +688,7 @@ async function reconnect(){
     later();
   }catch(e){
     if(view===id){
+      if(e instanceof KeyFailure)return keyProblem(e);
       if(['401','403'].includes(e.message))return errorMessage(e);
       statusMessage(tr('Reconnecting to Mac…','正在重新连接 Mac…'));
       later(5000);
@@ -656,6 +757,7 @@ function temporary(){
   statusMessage(tr('Connected to Mac','已连接 Mac'));
 }
 function errorMessage(e){
+  if(e instanceof KeyFailure)return keyProblem(e);
   if(e.message==='401')return invite(tr('Pair again on your Mac.','请在 Mac 上重新配对。'));
   if(e.message==='403'){
     closeMemory();
@@ -1017,11 +1119,14 @@ el('end').onclick=async()=>{
   try{
     await signed('/end',{});
     try{sessionStorage.removeItem(cleanupKey)}catch{}
-    await stored(null);
-    await stored(null,'pending');
-    key=null;
+    await agent.request('forget',{expected:slots});
+    slots=[null,null];
     invite(tr('This browser was revoked.','已取消此浏览器的配对。'));
-  }catch{statusMessage(tr('Could not confirm revocation. Use the revoke command on your Mac.','无法确认是否已取消配对。请在 Mac 上运行 revoke 命令。'))}
+  }catch(e){
+    if(e instanceof KeyFailure)return keyProblem(e);
+    checkAgain(tr('Could not confirm revocation. Check Remote access on your Mac.',
+                  '无法确认是否已取消配对。请在 Mac 上检查远程访问。'));
+  }
 };
 window.addEventListener('pagehide',leavePage);
 window.addEventListener('pageshow',resume);

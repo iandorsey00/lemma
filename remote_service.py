@@ -44,7 +44,9 @@ def home_assets():
     manifest = dict(id="/", name="Lemma", short_name="Lemma", start_url="/", scope="/",
                     display="standalone", theme_color="#15584d", background_color="#fafaf7",
                     icons=[dict(src="/touch.png", sizes="180x180", type="image/png")])
-    return {"/app.webmanifest": (json.dumps(manifest).encode(), "application/manifest+json"),
+    from pairing_worker import SCRIPT
+    return {"/pairing.js": (SCRIPT, "text/javascript"),
+            "/app.webmanifest": (json.dumps(manifest).encode(), "application/manifest+json"),
             "/touch.png": (icon, "image/png")}
 
 

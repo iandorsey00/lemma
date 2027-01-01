@@ -53,6 +53,15 @@ class Tests(unittest.TestCase):
         self.assertEqual((manifest["name"],manifest["display"],manifest["start_url"]),("Lemma","standalone","/"))
         self.assertTrue(assets[manifest["icons"][0]["src"]][0].startswith(b"\x89PNG"))
 
+    def test_duplicate_key_cannot_consume_an_unrelated_invitation(self):
+        self.permit()
+        code = self.db.invite("Laptop")
+        before = self.db.path.read_bytes()
+        with self.assertRaises(Rejected):
+            self.db.enroll(code,"key")
+        self.assertEqual(self.db.path.read_bytes(),before)
+        self.assertEqual(self.db.enroll(code,"other")["name"],"Laptop")
+
     def test_invitation(self):
         code=self.db.invite()
         self.assertNotIn(code,self.db.path.read_text())

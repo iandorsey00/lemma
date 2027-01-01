@@ -87,14 +87,18 @@ class Registry:
             ticket = state.get("invite")
             if not ticket or time.time() >= ticket["until"]:
                 raise Rejected()
+            current = active_devices(state)
+            # A late repeat after a lost response must not spend another
+            # invitation or change a device's existing permissions.
+            if any(d["key"] == key for d in current):
+                raise Rejected()
             valid = hmac.compare_digest(hashlib.sha256(code.encode()).hexdigest(), ticket["digest"])
             ticket["left"] -= 1
             if valid or ticket["left"] <= 0:
                 del state["invite"]
-            current = active_devices(state)
             name = ticket.get("name", "Browser 1")
             valid = valid and len(current)<8 and all(
-                d["key"] != key and d.get("name","Browser 1").casefold() != name.casefold()
+                d.get("name","Browser 1").casefold() != name.casefold()
                 for d in current)
             if valid:
                 device = dict(key=key, until=time.time()+MAX_AGE, name=name,
