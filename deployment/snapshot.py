@@ -13,11 +13,11 @@ import stat
 import sys
 
 if __package__:
-    from . import history_schema
+    from . import history_schema, memory_format
 else:
     # The owner wizard invokes this reviewed script in isolated Python mode.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import history_schema
+    import history_schema, memory_format
 
 REMOTE = Path("Library/Application Support/Lemma/Remote")
 CONFIG = Path(".config/local-intelligence")
@@ -219,7 +219,13 @@ def write_copy(operation, scope, root, out):
         info = path.lstat()
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid())
         require(path.suffix.lower() not in (".pem", ".key", ".p8", ".p12", ".pfx"))
+        is_memory = item in (CONFIG/"memory-personal.json", CONFIG/"memory-work.json")
+        if is_memory:
+            private_history(path)
+            require(info.st_size <= 131072)
         data = path.read_bytes()
+        if is_memory:
+            memory_format.decode(data.decode("utf-8-sig"), item.stem.removeprefix("memory-"))
         require(not re.search(rb"-----BEGIN [^-\r\n]*PRIVATE KEY-----", data))
         if scope == "signer" and item.name == "authority.json":
             require(set(json.loads(data)) == {"origin", "login", "appId", "installationId",

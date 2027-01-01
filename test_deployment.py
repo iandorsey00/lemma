@@ -22,6 +22,9 @@ class OfflineRecovery(unittest.TestCase):
             f = self.home/path
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text("fixture")
+        legacy = self.home/CONFIG/"memory-personal.json"
+        legacy.chmod(0o600)
+        legacy.write_text(json.dumps(dict(revision=0,items={})))
         (self.home/SIGNER/"authority.json").write_text(json.dumps(dict.fromkeys(
             "origin login appId installationId signingKey appKey pin".split(), "fixture")))
 
@@ -254,3 +257,24 @@ snapshot.snapshot("backup", "account", Path(sys.argv[1]), Path(sys.argv[2]))
                 snapshot("restore", "account", self.backup, target)
         self.assertFalse((self.root/"invalid").exists())
         self.assertEqual(before, (self.staged/path).read_bytes())
+
+    def test_memory_validation_before_verification(self):
+        import hashlib
+        path = CONFIG/"memory-personal.json"
+        source = self.home/path
+        snapshot("backup","account",self.home,self.backup)
+        good = source.read_bytes()
+        for malformed in ('{}','{"revision":0,"items":{},"schema":3}', '{"revision":0,"items":{},"schema":2}'):
+            source.write_text(malformed)
+            with self.assertRaises(ValueError):
+                snapshot("backup","account",self.home,self.staged)
+            self.assertFalse(self.staged.exists())
+            self.assertEqual((self.backup/path).read_bytes(),good)
+        (self.backup/path).write_bytes(source.read_bytes())
+        index = self.backup/"inventory"
+        data = json.loads(index.read_bytes())
+        data["files"][str(path)][0] = hashlib.sha256(source.read_bytes()).hexdigest()
+        index.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            snapshot("restore","account",self.backup,self.staged)
+        self.assertFalse(self.staged.exists())

@@ -23,7 +23,8 @@ LEGACY = "342da1b7ff37b76c7bc63ba814ef500157e5083d"
 BASE = "46e0ba9a9db69f05a6e69171bc03fe50a3e8402c"
 BOOT = "08a682e4c47ed8fd055b5981cba7bf962bd803c6"
 HISTORY = "42de9e268ebbe8aaf4465e664d5396dd5e583580"
-MODELS = "f6047ea9fe48d1223c7d3cfceb8e6819f22ebf7f"
+MODELS = "4959837327f6c28a0bc1f4997c8458f532a96a09"
+MEMORY = "54480df16cefb9934e1cd5684855883783930b84"
 RC = "1b264a03cade16e3d8409d12959e80cc5c75458a"
 
 
@@ -45,6 +46,12 @@ class Journey(fixtures.Account):
         git("fetch", "-q", "--no-tags", ROOT, RC + ":refs/heads/candidate")
         git("fetch", "-q", "--no-tags", ROOT, HISTORY + ":refs/heads/history")
         git("fetch", "-q", "--no-tags", ROOT, MODELS + ":refs/heads/models")
+        git("fetch", "-q", "--no-tags", ROOT, MEMORY + ":refs/heads/memory")
+        application = git("show", MEMORY+":memory.py")
+        validator = (ROOT/"deployment/memory_format.py").read_text()
+        ranges = [('KINDS =', 'COMMANDS ='), ('MAX_ITEMS =', 'def category('), ('CATEGORIES =', 'SECRET ='), ('def require(ok):', 'def safe('), ('def validate(data,', 'def normalize(')]
+        self.assertEqual(validator[validator.index("KINDS ="):].strip(),
+                         "".join(application[application.index(a):application.index(b)] for a,b in ranges).strip())
         # Never import migration code from an archive or from a running worker.
         reader = git("show", MODELS+":history.py")
         excerpt = (ROOT/"deployment/history_schema.py").read_text()
@@ -70,6 +77,7 @@ class Journey(fixtures.Account):
             return commit
 
         stable = promotion(RC, "v0.8.0")
+        stable_models = promotion(MODELS, "v0.9.1")
         stable_history = promotion(HISTORY, "v0.9.0")
         subprocess.run(["/usr/bin/ssh-keygen", "-qt", "ed25519", "-N", "", "-f", "test"],
                        cwd=root, check=True, env=env)
@@ -248,6 +256,41 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
             self.assertEqual(history_call(staged/"app", scope, staged, op="read", id=cid)["preference"], "fast")
             self.assertEqual(history_call(checkout, scope, staged, op="read", id=cid)["title"], "Sample "+scope)
         print("Both 7C and 7E readers accepted both restored scopes", flush=True)
+
+        for tag, sha in (("v0.9.1", stable_models), ("v0.10.0-rc.1", MEMORY)):
+            real(["node", publisher, BASE, sha, tag], cwd=root, env=env, check=True)
+            confirmed_install(sha, tag, recovery)
+            self.live(tag)
+            self.assertEqual(self.db.path.read_bytes(), trust)
+            self.assertEqual((self.app/"release.pub").read_bytes(), pin)
+            print("Installed and checked", tag, flush=True)
+
+        source = root/"memory-account"
+        shutil.copytree(self.data, source/REMOTE)
+        def review(home, scope, op, **fields):
+            args = dict(scope=scope, memory=True, op=op, **fields)
+            if op != "list":
+                args["confirm"] = op
+            result = real([sys.executable, "-IB", home/REMOTE/"app"/"history.py"],
+                          input=json.dumps(args).encode(), env=dict(env,HOME=str(home)),
+                          check=True,stdout=subprocess.PIPE)
+            return json.loads(result.stdout)
+        for scope in ids:
+            self.assertTrue(review(source,scope,"enable",rev=0)["ok"])
+            self.assertTrue(review(source,scope,"add",rev=1,text="Demo "+scope,category="knowledge")["ok"])
+        snapshot("backup","account",source,root/"memory-copy")
+        restored = root/"restored-memory"
+        snapshot("restore","account",root/"memory-copy",restored)
+        git("checkout","--quiet","--detach",MODELS,cwd=checkout)
+        for scope in ids:
+            state = review(restored,scope,"list")
+            self.assertEqual([r["text"] for r in state["rows"]],["Demo "+scope])
+            self.assertTrue(review(restored,scope,"legacy",rev=2)["ok"])
+            previous = real([sys.executable, "-IB", checkout/"desktop.py"],
+                            env=dict(env, HOME=str(restored)), check=True, stdout=subprocess.PIPE,
+                            input=json.dumps(dict(action="memories",scope=scope)).encode())
+            self.assertEqual(json.loads(previous.stdout)["memories"][0]["text"],"Demo "+scope)
+        print("Restored both memory scopes and verified explicit downgrade with 7E",flush=True)
 
 
 if __name__ == "__main__":
