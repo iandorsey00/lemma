@@ -26,8 +26,8 @@
 <main>
 <section id="pairing" hidden>
 <h1>与 Mac 配对</h1>
-<p>请使用 Safari 普通浏览窗口，输入 Mac 终端显示的 10 位配对码。配对最长有效期为 180 天，可随时取消。</p>
-<p class="caution">主屏幕应用可能使用独立存储。每个账户仅信任一个浏览器。如需保留配对，请继续使用 Safari。</p>
+<p>请输入 Mac 远程访问面板显示的 10 位配对码。配对最长有效期为 180 天，可随时取消。</p>
+<p class="caution">Safari 和主屏幕应用可能有独立存储。请分别配对和授权，不会替换其他设备。</p>
 <form id="pair"><label for="code">一次性配对码</label>
 <input id="code" type="password" inputmode="numeric" autocomplete="off" maxlength="10" pattern="[0-9]{10}" required>
 <button>连接</button></form>
@@ -67,6 +67,7 @@
 <button id="modelSettings" class="quiet">模型偏好</button>
 <h3>连接与隐私</h3>
 <small id="note">Lemma · 私密连接</small>
+<p id="device"></p>
 <button id="end" hidden>取消配对</button>
 <p><a href="https://github.com/iandorsey00/lemma" target="_blank" rel="noreferrer noopener">Lemma ↗ GitHub</a></p>
 </dialog>

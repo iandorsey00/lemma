@@ -93,6 +93,7 @@ class RemoteContextTests(unittest.TestCase):
         self.chat.side_effect = revoke
         with self.assertRaises(Rejected):
             self.send(dict(mode="profile", text="Sailing"))
+        self.db.revoke()
         self.db.enroll(self.db.invite(), "browser")
         with self.assertRaises(ValueError):
             self.grant("profile")

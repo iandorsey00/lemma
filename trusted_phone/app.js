@@ -215,6 +215,7 @@ async function loadMemory(change=null,last=''){
 function reset(){
   clearTimeout(reconnectTimer);
   el('settings').close();
+  el('device').textContent='';
   for(const id of ['settingsButton','welcome','composer','newChat','navMemory','update'])el(id).hidden=true;
   closeMemory();
   el('memoryButton').hidden=true;
@@ -253,6 +254,7 @@ function display(reply){
   grants=reply.history||[];
   el('memoryButton').hidden=!reply.memory;
   el('name').textContent=reply.name;
+  el('device').textContent=reply.device?reply.device+' · '+tr('Expires ','到期 ')+dateLabel(reply.expires):'';
   el('tools').hidden=false;
   if(reply.updates&&sessionStorage.getItem('lemma-result')){
     sessionStorage.removeItem('lemma-result');
@@ -296,13 +298,13 @@ async function resume(){
     const pendingPair=await stored(undefined,'pending');
     let result;
     if(key){
-      try{result=await signed('/resume',{})}
+      try{result=await signed('/resume',{device:true})}
       catch(error){if(!pendingPair||error.message!=='401')throw error}
     }
     if(!result&&pendingPair){
       // An interrupted enrollment may have succeeded on the Mac.
       key=pendingPair;
-      result=await signed('/resume',{});
+      result=await signed('/resume',{device:true});
       await stored(key);
     }
     if(pendingPair)await stored(null,'pending');
@@ -328,18 +330,7 @@ el('pair').onsubmit=async e=>{
     key=await stored(undefined,'pending');
     if(!key || key.privateKey.extractable)throw new Error('storage');
     const code=el('code').value;
-    let reply;
-    try{reply=await signed('/pair',{code})}
-    catch(error){
-      if(error.message!=='409'||view!==id)throw error;
-      if(!confirm(tr('Replace your currently paired browser? It will lose access. You will need the Mac to grant permissions again.',
-                     '替换当前已配对的浏览器？原浏览器将失去访问权限。需在 Mac 重新授权。'))){
-        await stored(null,'pending');
-        statusMessage(tr('Existing pairing kept.','已保留原配对。'));
-        return;
-      }
-      reply=await signed('/pair',{code,replace:true});
-    }
+    const reply=await signed('/pair',{code});
     await stored(key);
     await stored(null,'pending');
     if(view===id)display(reply);

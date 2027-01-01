@@ -227,7 +227,7 @@ class Saved(unittest.TestCase):
         self.assertEqual(self.phone("/live", op="clear", token=key), {"cleared": True})
         with self.assertRaises(Rejected):
             self.phone("/live", op="poll", token=key)
-        self.assertIsNone(self.worker.live.job)
+        self.assertIsNone(self.worker.sessions[self.gen].job)
         self.assertFalse(self.store.path.exists())
 
     def test_temporary_stop_fences_late_completion_and_overlapping_requests(self):
@@ -249,13 +249,13 @@ class Saved(unittest.TestCase):
         self.addCleanup(release.set)
         start(first)
         self.assertTrue(started.wait(2))
-        prior = self.worker.live.job
+        prior = self.worker.sessions[self.gen].job
         self.assertEqual(start(first)["answer"], "Partial")
         with self.assertRaises(Rejected):
             start(second)
         stopped = self.phone("/live", op="stop", token=first)
         self.assertEqual(stopped, dict(status="stopped", answer="", refs=[]))
-        self.assertIsNone(self.worker.live.job)
+        self.assertIsNone(self.worker.sessions[self.gen].job)
         self.assertEqual(prior["answer"], "")
         with self.assertRaises(Rejected):
             self.phone("/live", op="poll", token=first)
@@ -273,7 +273,7 @@ class Saved(unittest.TestCase):
         release.set()
         self.assertTrue(finished.wait(2))
         self.phone("/live", op="clear", token=first)
-        self.assertEqual(self.worker.live.job["key"][-1], second)
+        self.assertEqual(self.worker.sessions[self.gen].job["key"][-1], second)
         self.phone("/live", op="clear", token=second)
         self.assertEqual(self.chat.call_count, 2)
         self.assertFalse(self.store.path.exists())
@@ -285,9 +285,9 @@ class Saved(unittest.TestCase):
             self.phone("/live", op="start", text="Example", token=key)
         key = token()
         self.phone("/live", op="start", text="Example", token=key)
-        job = self.worker.live.job
+        job = self.worker.sessions[self.gen].job
         self.phone("/end")
-        self.assertIsNone(self.worker.live.job)
+        self.assertIsNone(self.worker.sessions[self.gen].job)
         self.assertTrue(job["disposed"].is_set())
         with self.assertRaises(Rejected):
             self.phone("/live", op="poll", token=key)
@@ -295,10 +295,12 @@ class Saved(unittest.TestCase):
     def test_temporary_expiry_and_external_revocation_without_polls(self):
         with patch.object(history.Temporary, "CHECK", .02):
             for reason in ("disconnect", "external", "expired", "replacement"):
+                self.db.revoke()
                 self.db.enroll(self.db.invite(), "device")
+                self.gen = self.db.check("device")
                 key = token()
                 self.phone("/live", op="start", text="Example", token=key)
-                job = self.worker.live.job
+                job = self.worker.sessions[self.gen].job
                 for _ in range(100):
                     if job["status"] == "completed":
                         break
@@ -309,13 +311,14 @@ class Saved(unittest.TestCase):
                 elif reason == "external":
                     Registry(self.root).revoke()
                 elif reason == "replacement":
+                    Registry(self.root).revoke()
                     self.db.enroll(self.db.invite(), "device")
                 else:
                     with self.db.locked(True) as state:
                         state["browser"]["until"] = time.time()-1
                 self.assertTrue(job["disposed"].wait(2), reason)
-                with self.worker.live.lock:
-                    self.assertIsNone(self.worker.live.job)
+                with self.worker.sessions[self.gen].lock:
+                    self.assertIsNone(self.worker.sessions[self.gen].job)
                     self.assertEqual(job["answer"], "")
                 with self.assertRaises(Rejected):
                     self.phone("/live", op="poll", token=key)
@@ -335,10 +338,10 @@ class Saved(unittest.TestCase):
         with patch.object(history.Temporary, "CHECK", .02):
             self.phone("/live", op="start", text="Example", token=token())
             self.assertTrue(started.wait(2))
-            job = self.worker.live.job
+            job = self.worker.sessions[self.gen].job
             job["deadline"] = time.monotonic()-1
             self.assertTrue(cancelled.wait(2))
-            self.assertIsNone(self.worker.live.job)
+            self.assertIsNone(self.worker.sessions[self.gen].job)
 
     def test_revoked_sources_hide_all_history_surfaces(self):
         docs = self.root/"Documents"

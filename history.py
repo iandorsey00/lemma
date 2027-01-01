@@ -508,7 +508,8 @@ class Temporary:
     TTL = 60
     CHECK = 0.5
 
-    def __init__(self, root):
+    def __init__(self, root, slots=None):
+        self.slots = slots or threading.BoundedSemaphore(1)
         self.root = root
         self.job = None
         self.lock = threading.Lock()
@@ -606,8 +607,13 @@ class Temporary:
                 require(len(job["answer"].encode()) <= 65536)
 
         try:
-            answer, refs = respond("personal", self.root, job["mode"], job["stamp"], q,
-                                   [], job["plan"], emit, cancelled)
+            if not self.slots.acquire(False):
+                raise model.Overloaded()
+            try:
+                answer, refs = respond("personal", self.root, job["mode"], job["stamp"], q,
+                                       [], job["plan"], emit, cancelled)
+            finally:
+                self.slots.release()
             status = "completed"
         except Exception as exc:
             answer, refs = "", []

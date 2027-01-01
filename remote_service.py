@@ -13,7 +13,7 @@ import time
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from remote_chat import Server, server_identity, assistant, local_chat
-from trusted import Registry, Trusted, TrustedHandler
+from trusted import Registry, Trusted, TrustedHandler, active_devices
 
 HOME = Path.home()
 DATA = HOME / "Library/Application Support/Lemma/Remote"
@@ -212,13 +212,38 @@ def recovery_agent():
         ctl("bootstrap", DOMAIN, str(plist_path))
 
 
+def refresh_recovery():
+    """Explicit local upgrade only. Keep the existing agent and pinned updater."""
+    import tempfile
+    import web_release
+    target = DATA/"Recovery/web_release.py"
+    if ROOT != DATA/"app" or not target.is_file() or target.is_symlink():
+        raise ValueError("Expected installed worker and recovery supervisor")
+    with web_release.lock(DATA/".update-lock"):
+        if (web_release.JOB.exists() or (DATA/"interrupted-job").exists()
+                or (target.parent/"scripts/updater.py").read_bytes() != (ROOT/"scripts/updater.py").read_bytes()):
+            raise ValueError("Check pending updates and compatibility")
+        with tempfile.NamedTemporaryFile(dir=target.parent,delete=False) as staged:
+            staged.write((ROOT/"web_release.py").read_bytes())
+            staged.flush()
+            os.fsync(staged.fileno())
+        os.replace(staged.name,target)
+
+
+def only_device(state):
+    active = active_devices(state)
+    if len(active) != 1:
+        raise ValueError("Select a device in Remote access on the Mac")
+    return active[0]
+
+
 def update_permission(limit):
     with DB.locked() as state:
-        generation = state["browser"]["generation"]
+        generation = only_device(state)["generation"]
     if limit != "off":
         recovery_agent()
     with DB.locked(True) as state:
-        device = state["browser"]
+        device = only_device(state)
         if device["generation"] != generation or device["until"] <= time.time():
             raise ValueError("Pairing changed")
         if limit == "off":
@@ -231,6 +256,8 @@ def update_permission(limit):
 
 def main(command):
     os.umask(0o077)
+    if command=="refresh-recovery":
+        return refresh_recovery()
     if command=="self-test":
         for asset in ("index.html","zh-Hans/index.html","app.js","style.css"):
             if not (ROOT/"trusted_phone"/asset).read_bytes():
@@ -256,7 +283,7 @@ def main(command):
     if command == "access":
         from chat_contract import CAPABILITIES
         with DB.locked() as state:
-            device = state.get("browser", {})
+            device = only_device(state)
             if device.get("until", 0) <= time.time():
                 sys.exit("Pair a browser first.")
             generation = device["generation"]
@@ -271,7 +298,7 @@ def main(command):
         return
     if command=="revoke":
         DB.revoke()
-        print("Browser access revoked. Pending codes cancelled.")
+        print("All browser access revoked. Pending codes cancelled.")
     elif command=="stop":
         DB.revoke()
         ctl("bootout",JOB)
@@ -283,14 +310,13 @@ def main(command):
     elif command in ("status","pair"):
         with DB.locked() as state:
             host=state["binding"]["origin"]
-            browser=state.get("browser",{})
+            count=len(active_devices(state))
         print("Agent:", "running" if running() else "not ready")
-        print("Browser:", "trusted until "+time.strftime("%Y-%m-%d",time.localtime(browser["until"]))
-              if browser.get("until",0)>time.time() else "none")
+        print("Active paired devices:",count)
         if command=="pair":
             if not running():
                 sys.exit("Wait for the Mac agent and Tailscale, then retry.")
-            print("Keep this output private. Pairing replaces the previous browser.")
+            print("Keep this output private. New browsers start with chat only.")
             print("Open in regular Safari:",host)
             print("One-time code (5 minutes):",DB.invite())
     else:

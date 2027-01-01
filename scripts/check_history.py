@@ -109,14 +109,14 @@ def run(browser, locale, root):
         page.evaluate("cleanupPost=null")
         page.reload()
         page.wait_for_selector("#chat")
-        assert session.live.job is None
+        assert all(s.job is None for s in session.sessions.values())
         assert page.inner_text("#log") == ""
         page.fill("#question", "Wait for cancellation")
         page.click("#chat button")
         page.wait_for_selector("#log .reply span")
         page.click("#stop")
         page.wait_for_function("!liveKey && !sessionStorage.getItem(cleanupKey)")
-        assert session.live.job is None
+        assert all(s.job is None for s in session.sessions.values())
         assert "Hello" not in page.inner_text("#log")
         assert ("已停止" if china else "Stopped") in page.inner_text("#log")
         page.fill("#question", "Navigation")
@@ -126,9 +126,9 @@ def run(browser, locale, root):
         page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide'))")
         for _ in range(100):
             page.wait_for_timeout(25)
-            if session.live.job is None:
+            if all(s.job is None for s in session.sessions.values()):
                 break
-        assert session.live.job is None and not page.inner_text("#log")
+        assert all(s.job is None for s in session.sessions.values()) and not page.inner_text("#log")
         page.reload()
         page.wait_for_selector("#chat")
         chat.reset_mock()

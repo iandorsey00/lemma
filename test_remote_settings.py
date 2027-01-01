@@ -37,6 +37,7 @@ class RemoteSettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             manage(self.db, dict(action="access", generation=stale["generation"],
                                  revision=stale["revision"], access=["documents"]))
+        self.db.revoke()
         self.db.enroll(self.db.invite(), "new")
         with self.assertRaises(ValueError):
             self.change("access", access=["profile"])
