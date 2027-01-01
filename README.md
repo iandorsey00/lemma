@@ -1,8 +1,16 @@
 # Lemma
 
-[Mobile experience and independent iPhone checks](MOBILE.md) · 0.11.0-rc.1 draft
+[![MIT license](docs/license.svg)](LICENSE)
 
-A friendly assistant with read-only access to local documents on macOS. Ask a question, then use the numbered passage references to check the answer. The controller supplies the references. The model can still misunderstand the evidence.
+Lemma is a local-first personal assistant for macOS. It runs local Ollama inference, searches approved documents with passage references and lets you review what to remember. Each macOS account has independent configuration, conversations, permissions and storage. A paired iPhone or laptop browser can continue authorized Personal conversations privately through Tailscale Serve. Work stays on the Mac. No cloud synchronization, analytics or hosted model is required.
+
+**0.11.0-rc.1 is a draft.** Start with the local app below. Use macOS 14+, Xcode, Python 3.10+ and installed local models that fit available unified memory. Larger models and long contexts need considerable headroom. See [models and evaluation](MODELS.md), [reviewable memory](MEMORY.md), [phone and desktop previews](MOBILE.md), [independent device grants](MULTI-DEVICE.md) and a [fictional settings example](examples/instance.json). Keep your own artwork, settings and data outside the checkout. Quality and Explicit remain the defaults. Check generated answers and translations against primary sources, especially for sensitive instructions.
+
+Existing installations should start with [deployment](DEPLOYMENT.md), [recovery](RECOVERY.md) and [verification](RELEASE-CHECKLIST.md). See the [release plan](RELEASE-PLAN.md), [integration matrix](PR-INTEGRATION.md), [changes](CHANGELOG.md), [roadmap](ROADMAP.md), [security](SECURITY.md) and [contribution guide](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE) covers owner-controlled generic software, plugin infrastructure, examples and documentation. Models and third-party assets retain their own terms. Private configurations and artwork stay separate. No trademark rights or endorsement are granted. See [distribution notices](THIRD_PARTY_NOTICES.md), About on Mac or Settings in the paired web app.
 
 ## Native Mac app
 
@@ -29,7 +37,7 @@ Each person needs their own macOS account. Personal and Work are contexts within
 )
 ```
 
-Use settings/work.json for Work. Each file accepts only name (1–32 characters starting with a letter) and personality (friendly, concise or analytical). The limit is 1,024 UTF-8 bytes. Use a display name, never sensitive information. Both chat and document prompts receive the selected assistant identity. Restart CLI chat or start a new native conversation after changes. The app remains branded Lemma. Its reply label updates when the controller sends text or a completed reply.
+Use settings/work.json for Work. Each file supports name (1–32 characters starting with a letter), personality (friendly, concise or analytical), language (auto, en or zh-Hans) and showMark (boolean). The limit is 1,024 UTF-8 bytes. Use a display name, never sensitive information. Both chat and document prompts receive the selected assistant identity. Restart CLI chat or start a new native conversation after changes. The app remains branded Lemma. Its reply label updates when the controller sends text or a completed reply.
 
 Keep ~/.config owned by the account and unwritable by others. Use mode 700 for local-intelligence and settings and 600 for JSON files and user-profile.md. Symlinked configuration directories and linked files are unsupported. When upgrading, copy any previous private configuration into this directory before first use. No data is copied between accounts or computers. The app uses the bundle identifier `local.intelligence.desktop`.
 
@@ -62,7 +70,7 @@ See [model configuration and local evaluation](MODELS.md) for routing, privacy, 
 
 Chat starts temporary. To keep a conversation, open **Saved chats** (⌘F) in the Mac sidebar and start a new one. Choose the scope first. Saved chats stay in this Mac account and never create memories automatically. A title comes from your first question, so rename sensitive titles before sharing access.
 
-For iPhone continuation, use matching 0.9 builds. In Personal, open remote permissions on the Mac and grant the paired browser read and write access to saved chats. Reload Safari, open history and select the same title. Reading grants access to **all eligible Personal chats**, including archived ones. Organization, deletion, export and each private source have separate controls. Work stays local. Temporary phone questions still stand alone.
+For iPhone continuation, use matching candidate builds. In Personal, open remote permissions on the Mac and grant the paired browser read and write access to saved chats. Reload Safari, open history and select the same title. Reading grants access to **all eligible Personal chats**, including archived ones. Organization, deletion, export and each private source have separate controls. Work stays local. Temporary phone questions still stand alone.
 
 See [conversation privacy and verification](CONVERSATIONS.md) and [history recovery](HISTORY-RECOVERY.md).
 
@@ -215,7 +223,7 @@ For a developer installation on macOS, copy the reviewed source tree without Git
 
 ### Read-only Personal sources
 
-The 0.8.0 development target includes a Mac control panel for the trusted browser service. After pairing, open **Personal → Remote access…** (**个人 → 远程访问…**) in the Mac sidebar. Each switch takes effect immediately for the current browser. Use **Turn off all sources** to withdraw every grant. A replacement pairing starts with all switches off.
+The native application includes a Mac control panel for the trusted browser service. After pairing, open **Personal → Remote access…** (**个人 → 远程访问…**) in the Mac sidebar. Each switch takes effect immediately for the current browser. Use **Turn off all sources** to withdraw every grant. Each new pairing starts with all switches off.
 
 Reload Safari after changing permissions. Pick one source for the next question. The picker resets to Temporary after sending. Earlier replies remain visible until you clear the chat or leave the page. The foreground preview stays stateless.
 
@@ -238,7 +246,7 @@ Treat each grant as permission to learn information from that entire source thro
 
 #### Upgrading from 0.7.1
 
-Follow [release operations](RELEASES.md) to install the approved 0.7.3 maintenance bootstrap first. A local installation folder is outside signed discovery. The worker manifest here targets v0.8.0-rc.1 and the desktop base version is 0.8.0. Only an authorized test account on the RC channel can see the candidate. Stable promotion requires a separate reviewed manifest and signed stable tag. The native app installs separately. Keep 0.7.2 desktop artwork and Dock behavior when testing.
+Follow [release operations](RELEASES.md) to install the approved 0.7.3 maintenance bootstrap first. A local installation folder is outside signed discovery. The worker manifest here targets v0.11.0-rc.1 and the desktop base version is 0.11.0. Only an authorized test account on the RC channel can see the candidate. Stable promotion requires a separate reviewed manifest and signed stable tag. The native app installs separately. Keep 0.7.2 desktop artwork and Dock behavior when testing.
 
 #### Mac verification and rollback
 

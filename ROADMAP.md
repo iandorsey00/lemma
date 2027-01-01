@@ -2,13 +2,17 @@
 
 Lemma runs inference and stores personal data on the user's Mac. Each macOS account owns its worker, pairing registry, settings, history, memories, documents and indexes. Instances can share loopback Ollama. Keep instance settings declarative and backward compatible. Keep private data and artwork outside the application and release packages.
 
-## Current baseline
+## 8B.1 · Release freeze
 
-SwiftUI chat supports streaming, separate Personal and Work memories, local document retrieval, localized instance settings and optional artwork. The per-user login service pairs one browser and verifies signed requests over private Tailscale Serve. Web worker updates and native app updates have separate installation paths. A paired browser starts with stateless Personal chat.
+Consolidate [0.11.0-rc.1](RELEASE-PLAN.md), validate the two-device experience, independently rehearse both upgrade paths and restore both scopes. Require first-account everyday acceptance before proposing stable 0.11.0. Defer major features. Later priorities include a native macOS remote client, optional local semantic memory retrieval, stronger cross-language reliability, accessibility review and a documented compatibility and recovery bar for 1.0.
 
-## Phase 7A and 7B · Remote context (immediate)
+## Application baseline
 
-Target 0.8.0 for the first read-only increment, pending approval. Preserve the dynamic Dock icon introduced in 0.7.2. The Personal sidebar controls individual grants for one paired browser and manages approved file and folder snapshots. Verify direct upgrades using the deployed 0.7.1 packager and test future worker manifests before release. A question can use the Personal profile, relevant saved memories, labeled inferences, private notes or approved text documents. Temporary chat stays the default. Authorization, source selection and bounded retrieval run on the account worker. See [remote setup](README.md#read-only-personal-sources).
+SwiftUI chat supports streaming, separate Personal and Work memories, local document retrieval, localized instance settings and optional artwork. The per-user login service pairs independent browsers and verifies signed requests over private Tailscale Serve. Web worker updates and native app updates have separate installation paths. A paired browser starts with stateless Personal chat.
+
+## Phase 7A and 7B · Remote context (historical increment)
+
+The 0.8 draft introduced read-only access. Preserve the dynamic Dock icon introduced in 0.7.2. The Personal sidebar controls individual grants for each paired browser and manages approved file and folder snapshots. Verify direct upgrades using the deployed 0.7.1 packager and test future worker manifests before release. A question can use the Personal profile, relevant saved memories, labeled inferences, private notes or approved text documents. Temporary chat stays the default. Authorization, source selection and bounded retrieval run on the account worker. See [remote setup](README.md#read-only-personal-sources).
 
 - **7A** Evaluate relevance and provenance with multilingual fixtures. Add mobile review and separately authorized creation, editing and deletion, each with explicit confirmation. Preserve categories, topic restrictions and the distinction between confirmed and inferred information.
 - **7B** Expand approved libraries, semantic and keyword search, cited answers and summaries, coverage indicators, metadata and mobile browsing. Separate search, read, upload and download grants before expanding access. Keep each off by default. Validate types, sizes, links and boundaries. Keep modification, deletion and arbitrary paths unavailable. Treat retrieved text as untrusted.
@@ -34,8 +38,8 @@ For web assets, backend and native updates, show versions and release notes, con
 ## Phase 8 · Personalization and interaction
 
 - **8A (0.10.0-rc.1 draft)** [Scoped memory review](MEMORY.md) adds explicit retention, lifecycle controls, deterministic bilingual retrieval and independent paired grants. Verify native and iPhone consent, encrypted restoration and downgrade before rollout. Broader multilingual matching, inference dependency graphs and richer conflict classification remain future work.
-- **8B (0.11.0-rc.1 draft)** [Paired mobile experience](MOBILE.md) adds appearance settings, a responsive composer, Home Screen launch support and explicit browser replacement. Verify actual Safari storage, accessibility and keyboard behavior before release. Attachments and personalized launch icons remain deferred.
-- **8C (medium)** Add English and Mandarin dictation, push-to-talk, voice selection, spoken replies and optional continuous conversation. Prefer local processing and require consent for external audio.
+- **8B (0.11.0-rc.1 draft)** [Paired mobile experience](MOBILE.md) adds appearance settings, a responsive composer, Home Screen launch support and independent browser enrollment. Verify actual Safari storage, accessibility and keyboard behavior before release. Attachments and personalized launch icons remain deferred.
+- **8C · Document Intelligence (deferred)** Revisit after everyday testing. Review evidence quality, coverage, permissions and provenance before expanding retrieval.
 
 ## Phases 9 and 10
 

@@ -1,5 +1,7 @@
 # Web release operations
 
+See the [consolidated release plan](RELEASE-PLAN.md) for current order. Earlier version sections describe historical compatibility cases. Intermediate tags are rehearsal fixtures.
+
 ## Trust and scope
 
 The Mac builds from one configured GitHub repository over HTTPS. The paired phone controls the current account's web UI and Python worker. Schema 1 has no data migration. The updater never changes account preferences, models, libraries, pairing, native applications or Tailscale configuration. An approved release is executable code running as the account owner. Review it accordingly. Tests and local builds provide compatibility checks. The pinned Ed25519 key is the release authority.
@@ -8,7 +10,7 @@ On 0.7.1, every paired browser can confirm a stable-tag update. The installed co
 
 ## One-time bootstrap
 
-1. Review the maintenance branch separately from the feature branch. Its 0.7.3 release contains the 0.7.2 desktop baseline and release management. Use a clean test account and test the signed transition first. Reserve 0.8.0 for the feature release. Keep 0.7.3 the highest stable tag during bootstrap. The legacy client can skip an intermediate tag.
+1. Review the maintenance branch separately from the feature branch. Its 0.7.3 release contains the 0.7.2 desktop baseline and release management. Use a clean test account and test the signed transition first. Keep 0.7.3 the highest stable tag during bootstrap. The legacy client can skip an intermediate tag.
 2. The existing trusted key holder must authorize and sign the reviewed stable commit. If the only signer is on the Mac, this requires access to that Mac or an already provisioned trusted signer. Keep a recoverable copy of the current Remote/app and the pinned public key. Plan for local assistance if the first restart fails.
 3. Once 0.7.3 is explicitly approved and published, the paired owner can use **Check for updates**, confirm exactly v0.7.3 and reload Safari after restart. This first transition still uses 0.7.1 recovery behavior. Check pairing and chat. A local RC folder has no role in signed discovery.
 4. On the owner's Mac account, verify the intended browser is paired. If uncertain, revoke and re-pair first. Run the following once from the installed, verified bootstrap. This grants the paired browser permission to manage stable and RC updates. The channel starts on Stable.
@@ -79,6 +81,6 @@ The first new reader adds a defaulted chats.preference column within history for
 
 Keep this draft behind the 0.9.1 release. Web and worker only. The release manifest stays at schema 1 and conversation SQLite stays at 2. The pinned native build script is unchanged. Install matching desktop code separately. No automatic memory conversion occurs. Require a verified encrypted snapshot before local activation. Keep advanced memory off during mixed-version rollout. Older code rejects upgraded memory files. Follow the [downgrade procedure](MEMORY.md#boundaries-and-recovery) before reverting either reader. Code recovery never replaces account data. Rehearse with the matching recovery draft before authorization. No signing policy is activated here.
 
-## 0.11.0-rc.1 · Mobile experience proposal
+## 0.11.0-rc.1 · Consolidated candidate
 
-Review after the corrected 0.10 line. The manifest and generic touch icon are served from an existing packaged module. No new asset paths in the historical package list, schema migrations, signer privileges or update grants. Keep the corrected 0.10 readers on both sides for rollback. [Rehearse pairing](MOBILE.md) before travel. Independently repeat the pinned release journey for this candidate before authorization. No change to deployment pins here.
+Use the [deployment guide](DEPLOYMENT.md). The shorter path requires the maintenance bridge and independent local recovery provisioning. The original supervisor packages both languages with embedded licensing. The refreshed packager also copies standalone notices. The native build has a new digest requiring independent review. No production policy is activated here. Keep advanced memory off while either reader is old and plan for [rollback](RECOVERY.md) before adding devices.

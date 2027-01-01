@@ -7,12 +7,21 @@ Review after [8A.1](MEMORY.md). The Mac remains authoritative. The pairing scree
 | English | [Before](docs/mobile/en-before-chat.png) | [After](docs/mobile/en-after-chat.png) | [Dark](docs/mobile/en-after-review.png) |
 | 简体中文 | [之前](docs/mobile/zh-Hans-before-chat.png) | [之后](docs/mobile/zh-Hans-after-chat.png) | [深色](docs/mobile/zh-Hans-after-review.png) |
 
+## Integrated browser checks
+
+| Synthetic Chromium | Phone chat | Phone memory | Desktop chat | Desktop memory |
+|---|---|---|---|---|
+| English | [Light](docs/release/en-after-chat.png) | [Dark](docs/release/en-after-review.png) | [Light](docs/release/en-desktop-chat.png) | [Dark](docs/release/en-desktop-review.png) |
+| 简体中文 | [浅色](docs/release/zh-Hans-after-chat.png) | [深色](docs/release/zh-Hans-after-review.png) | [浅色](docs/release/zh-Hans-desktop-chat.png) | [深色](docs/release/zh-Hans-desktop-review.png) |
+
+On a laptop use the private browser origin and [enroll separately](MULTI-DEVICE.md). The drawer shows full titles. The chat bar limits long titles to two lines. Command or Control with K searches permitted history, comma opens settings and Return sends. Option + / focuses the composer. Escape stops active generation outside dialogs. Some browser or OS shortcuts take precedence. All actions remain available through controls. Verify keyboard behavior on actual Safari. The earlier comparison above is from Phase 8B.
+
 ## On iPhone
 
 1. Connect to the existing private Tailscale service in regular Safari. Keep the original browser available for comparison.
 2. To try standalone mode in a disposable account, use Share → Add to Home Screen. Enable Open as Web App if offered, then Add and launch from the icon. Test both surfaces before traveling.
 3. Expect independent storage. A nonexportable signing key lives in IndexedDB. If the app requests a code, it has no usable pairing. You need a fresh code from the Mac. Use [separate enrollment and grants](MULTI-DEVICE.md) for each browser that requests a code.
-4. Verify the instance identity and connection. The default chat is temporary. Each question stands alone. Choose a source for one question or use New saved chat in navigation for continuity with a fixed source. Use the title bar to leave a saved chat. Select a model at the composer. Return inserts a newline and Command/Control-Return sends outside composition. Escape dismisses input. Native dictation depends on keyboard and OS settings.
+4. Verify the instance identity and connection. The default chat is temporary. Each question stands alone. Choose a source for one question or use New saved chat in navigation for continuity with a fixed source. Use the title bar to leave a saved chat. Select a model at the composer. Return inserts a newline and Command/Control-Return sends outside composition. Escape dismisses input and stops active generation. Native dictation depends on keyboard and OS settings.
 5. Review exact wording and provenance in Memory. Counts exclude restricted and inactive records. For conflicts, explicitly keep both or cancel, edit the existing record and dismiss the suggestion. Tentative text stays restricted across edits. Confirm as fact changes who can retrieve it. Forget leaves conversations intact. Source references can outlive an item's availability.
 
 ### Compatibility evidence
