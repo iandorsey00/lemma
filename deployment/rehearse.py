@@ -1,4 +1,5 @@
 """Run only from the offline wizard, in a full clone. No live host operations."""
+from html import unescape
 import importlib.util
 import json
 import os
@@ -12,13 +13,15 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import remote_service
-from test_history_policy import stage_policy
+from test_candidate_policy import stage_candidate_policy
 from deployment.snapshot import snapshot, REMOTE
 import test_release_management as fixtures
 from scripts.fixtures import web_release_071 as legacy
 from scripts import updater
 import web_release as web
 
+CANDIDATE = "62f1264ef488a2aabf0d833ff1f92274457b8e9d"
+TARGET = "v0.11.0-rc.1"
 LEGACY = "342da1b7ff37b76c7bc63ba814ef500157e5083d"
 BASE = "46e0ba9a9db69f05a6e69171bc03fe50a3e8402c"
 BOOT = "08a682e4c47ed8fd055b5981cba7bf962bd803c6"
@@ -32,6 +35,8 @@ provision_agent = remote_service.recovery_agent
 
 
 class Journey(fixtures.Account):
+    direct = False
+
     def runTest(self):
         root, repo = self.root, self.root / "fixture.git"
         env = dict(PATH=os.environ["PATH"], HOME=str(root), GIT_CONFIG_NOSYSTEM="1",
@@ -47,7 +52,9 @@ class Journey(fixtures.Account):
         git("fetch", "-q", "--no-tags", ROOT, HISTORY + ":refs/heads/history")
         git("fetch", "-q", "--no-tags", ROOT, MODELS + ":refs/heads/models")
         git("fetch", "-q", "--no-tags", ROOT, MEMORY + ":refs/heads/memory")
-        application = git("show", MEMORY+":memory.py")
+        git("fetch", "-q", "--no-tags", ROOT, CANDIDATE + ":refs/heads/mobile")
+        application = git("show", CANDIDATE+":memory.py")
+        self.assertEqual(application, git("show", MEMORY+":memory.py"))
         validator = (ROOT/"deployment/memory_format.py").read_text()
         ranges = [('KINDS =', 'COMMANDS ='), ('MAX_ITEMS =', 'def category('), ('CATEGORIES =', 'SECRET ='), ('def require(ok):', 'def safe('), ('def validate(data,', 'def normalize(')]
         self.assertEqual(validator[validator.index("KINDS ="):].strip(),
@@ -59,8 +66,10 @@ class Journey(fixtures.Account):
         functions = reader[reader.index("def private("):reader.index("def snapshot(")]
         self.assertEqual(excerpt[excerpt.index("SCHEMA ="):].strip(), (definitions+functions).strip())
         self.assertIn(definitions, git("show", HISTORY+":history.py"))
+        self.assertIn(definitions+reader[reader.index("def fold("):reader.index("def private(")]+functions,
+                      git("show", CANDIDATE+":history.py"))
         # Only a disposable authority copy may use the proposed build policy.
-        stage_policy(root)
+        stage_candidate_policy(root)
         shutil.copyfile(ROOT/"authority/signing.mjs", root/"authority/signing.mjs")
         (root/"deployment").mkdir()
         publisher = root/"deployment/publish-fixture.mjs"
@@ -143,9 +152,29 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
             self.assertEqual(self.send("/software")["running"], tag)
             return ready
 
+        def check_candidate():
+            self.assertEqual(web.installed(self.data), TARGET)
+            self.assertEqual(self.db.path.read_bytes(), trust)
+            self.assertEqual((self.app/"release.pub").read_bytes(), pin)
+            # The actual bootstrap supervisor has a fixed asset list.
+            for locale in ("", "zh-Hans"):
+                html = unescape((self.app/"trusted_phone"/locale/"index.html").read_text())
+                for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+                    self.assertIn(git("show", CANDIDATE+":"+name), html)
+            home = root/"device-account"
+            shutil.copytree(self.data, home/REMOTE)
+            # Mac-only controls are deliberately absent from the web package.
+            self.assertFalse((self.app/"remote_settings.py").exists())
+            (home/"remote_settings.py").write_text(git("show", CANDIDATE+":remote_settings.py")+"\n")
+            (home/"fixture").touch()
+            real([sys.executable, "-IB", ROOT/"deployment/probe_devices.py", home],
+                 env=dict(env, HOME=str(home)), check=True)
+
         ids = {}
         for tag, sha in [("v0.7.3", BOOT), ("v0.8.0-rc.1", RC), ("v0.8.0", stable),
                          ("v0.9.0-rc.1", HISTORY)]:
+            if self.direct and sha != BOOT:
+                break
             if sha == HISTORY:
                 self.assertFalse((self.app/"history.py").exists())
                 git("checkout", "--quiet", "--detach", HISTORY, cwd=checkout)
@@ -187,6 +216,20 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
             print("Installed and checked", tag, flush=True)
 
         self.assertEqual(self.send("/software")["desktop"], "0.7.2")
+        if self.direct:
+            real(["node", publisher, BASE, CANDIDATE, TARGET], cwd=root, env=env, check=True)
+            ready = confirmed_install(CANDIDATE, TARGET, recovery)
+            check_candidate()
+            for expected in ("v0.7.3", TARGET):
+                confirm = self.send("/restore")["confirmation"]
+                self.assertEqual(confirm["confirm"], expected)
+                self.send("/install", **confirm)
+                with patch.object(recovery, "wait_for_health", ready):
+                    recovery.supervise()
+                self.assertEqual(web.installed(self.data), expected)
+                self.assertEqual(self.db.path.read_bytes(), trust)
+            print("Direct bootstrap to candidate, explicit downgrade and return passed", flush=True)
+            return
         for scope, cid in ids.items():
             row = history_call(self.app, scope, op="read", id=cid)
             self.assertEqual(row["title"], "Sample "+scope)
@@ -257,7 +300,8 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
             self.assertEqual(history_call(checkout, scope, staged, op="read", id=cid)["title"], "Sample "+scope)
         print("Both 7C and 7E readers accepted both restored scopes", flush=True)
 
-        for tag, sha in (("v0.9.1", stable_models), ("v0.10.0-rc.1", MEMORY)):
+        for tag, sha in (("v0.9.1", stable_models), ("v0.10.0-rc.1", MEMORY),
+                         ("v0.10.0", promotion(MEMORY, "v0.10.0")), (TARGET, CANDIDATE)):
             real(["node", publisher, BASE, sha, tag], cwd=root, env=env, check=True)
             confirmed_install(sha, tag, recovery)
             self.live(tag)
@@ -265,6 +309,7 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
             self.assertEqual((self.app/"release.pub").read_bytes(), pin)
             print("Installed and checked", tag, flush=True)
 
+        check_candidate()
         source = root/"memory-account"
         shutil.copytree(self.data, source/REMOTE)
         def review(home, scope, op, **fields):
@@ -294,5 +339,7 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
 
 
 if __name__ == "__main__":
-    result = unittest.TextTestRunner().run(Journey())
+    direct = Journey()
+    direct.direct = True
+    result = unittest.TextTestRunner().run(unittest.TestSuite([direct, Journey()]))
     sys.exit(not result.wasSuccessful())

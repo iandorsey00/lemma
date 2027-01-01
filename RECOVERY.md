@@ -81,7 +81,11 @@ Use the existing account backup and restore commands above with a fresh destinat
 
 Rolling code back to 0.8 leaves these files alone. The older worker cannot serve them. Use a compatible desktop to continue locally. An unsupported newer database needs a compatible reader or reviewed migration recovery. Never lower user_version manually. Deleting a chat leaves independent memory, exports, older backups and possible filesystem remnants. No secure erasure is implied.
 
-## Memory recovery for the 0.10 draft
+## 0.11 independent browser credentials
+
+Keep pairing state outside backups. Before a planned rollback to single-browser code, remove extra profiles and cancel outstanding enrollment codes with the current local controller. Revoke all and intentionally re-pair only the original profile if uncertain. Older software cannot see or reliably revoke later slots. After an unexpected rollback, isolate remote access until the current controller has cleared trust and the owner can re-enroll. On clean restore start with empty trust. Review [per-device recovery](https://github.com/iandorsey00/lemma/blob/62f1264/MULTI-DEVICE.md) including the on-Mac supervisor refresh. An older fallback may require a compatible desktop reader to recover history and advanced memories.
+
+## Memory recovery for 0.10 and 0.11
 
 Before **Enable advanced memory**, stop writers, back up the whole account to an owner-enforcing encrypted volume and stage a restoration. Keep that baseline separately and offline. The allowlist already includes both scoped JSON files. This kit additionally checks owner-only modes, size, duplicate keys, schema, metadata, scope and record structure before issuing a completion marker or accepting a restore. Older archives with invalid memory content now fail validation. Preserve originals and investigate in an isolated copy. Do not bypass validation.
 

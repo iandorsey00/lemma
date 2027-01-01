@@ -4,7 +4,7 @@
 
 ## Before returning to the Mac
 
-- Review [bootstrap #2](https://github.com/iandorsey00/lemma/pull/2), [RC #1](https://github.com/iandorsey00/lemma/pull/1), [authority #3](https://github.com/iandorsey00/lemma/pull/3) and [the rehearsal](REHEARSAL.md). Check current SHA and **push** results on each release. Re-review changed commits. Run the single command below on a disposable full development clone.
+- Review [bootstrap #2](https://github.com/iandorsey00/lemma/pull/2), [integrated RC #13](https://github.com/iandorsey00/lemma/pull/13), [authority #3](https://github.com/iandorsey00/lemma/pull/3) and [the rehearsal](REHEARSAL.md). Check current SHA and **push** results on each release. Re-review changed commits. Run the single command below on a disposable full development clone.
 - Record the approved deployment-kit commit independently. Review guest code, unit, App permissions, owner phone policy and offline key custody. Get separate authorization before any live change.
 - Arrange local fallback, an encrypted removable volume and access to the existing trusted signer. Prepare GitHub MFA recovery and a second way to reach the tailnet admin console. Keep secrets out of Git, issues, CI and Codex.
 
@@ -12,17 +12,19 @@
 ./setup-release-authority.sh --rehearse
 ```
 
+The [0.11 release plan](https://github.com/iandorsey00/lemma/blob/62f1264/RELEASE-PLAN.md) supersedes earlier proposed feature-by-feature publications. Keep the stable bridge available to all legacy accounts before publishing a higher stable. Upgrade only the owner first. Do not use the older application sources in this kit for the candidate.
+
 ## Integration and defensive review
 
 | Component | Decision and remaining gate |
 |---|---|
 | #2 → dev/instances | 0.7.3 includes the maintenance baseline, scoped health and independent recovery. Historical fixed-list packaging and SSH verification work offline. The first replacement has only manual recovery. Keep this the highest stable version until every legacy installation intended for upgrade has crossed the bridge. Other paired 0.7.1 clients can see and confirm any stable tag. Publication is repository-wide. |
-| #1 → dev/instances | Contains #2 and keeps 0.7.2 native compatibility. Verify the update grant, select RC on only the first account. Desktop installation and native permission UI are separate. A web update cannot add the new native controls to 0.7.2. |
+| #13 → dev/instances | Contains #1 and #2 and keeps 0.7.2 native compatibility. Verify the update grant, select RC on only the first account. Desktop installation and native permission UI are separate. A web update cannot add the new native controls to 0.7.2. |
 | #3 → #1 and this kit → #3 | Independently review and extract the signer from the kit. Neither stacked PR is an eligible release target. Never install the signer via a worker update. No dependency on a default-branch dispatch workflow. Manual trusted signing remains possible. |
-| #5 → #1 | 0.9.0-rc.1 follows stable 0.8.0. The [policy proposal](policy/README.md) remains inactive. Reconcile the exact release head with dev/instances, refresh the candidate SHA and require both push checks. Review build policy independently on the trusted signer before adoption. |
+| #5 → #1 | The long rehearsal tests the historical 0.9 transition. The [policy proposal](policy/README.md) remains inactive. Reconcile the exact release head with dev/instances, refresh the candidate SHA and require both push checks. Review build policy independently on the trusted signer before adoption. |
 | Conversation data | Rehearse [restoring both scopes](RECOVERY.md#saved-conversations) per account before enabling history. Use the matching desktop for new controls. Temporary chat stays the default. Browser pairing and source permissions are outside the backup. |
-| Authorization order | Sign #2 then #1 while each is open, exact reviewed head descends from current dev/instances and both push jobs are green. Do not close by merging first. If the base advances by merge or squash, integrate it, refresh pins if necessary, rerun CI and re-review. Create a new open PR against dev/instances for stable promotion with a new manifest commit, unchanged 0.8.0 plist and stable notes. Rehearsal pins are historical fixtures only. |
-| CI integrity | Pinned workflow and scripts matched the two source trees. GitHub job names, labels and step name match check.yml. Successful PR merge checks alone are insufficient. Rehearsal CI is additional evidence outside the pinned policy. Review all source and tests, including scripts that tests invoke. A green run cannot establish code safety. |
+| Authorization order | Only after separate owner approval for each, sign #2 then #13 while each is open, exact reviewed head descends from current dev/instances and both push jobs are green. Do not close by merging first. If the base advances by merge or squash, integrate it, refresh pins if necessary, rerun CI and re-review. Create a new open PR against dev/instances for stable promotion with a new manifest commit, unchanged 0.8.0 plist and stable notes. Rehearsal pins are historical fixtures only. |
+| CI integrity | Two build digests are proposed only for rehearsal. Check each gate before deployment. GitHub job names, labels and step name match check.yml. Successful PR merge checks alone are insufficient. Rehearsal CI is additional evidence outside the pinned policy. Review all source and tests, including scripts that tests invoke. A green run cannot establish code safety. |
 | Publication | Public rulesets API returned an empty list during review. Private settings, branch protections, actual App permissions and bypass behavior remain unverified. No live write attempted. Require the disposable repository drill in [provisioning](PROVISIONING.md). |
 | Isolation | An administrator can inspect the VM. Worker users must lack access to VM disk, console, backups, administrator session, signing copies and network origin. A separate macOS login for UTM is essential. Same-user launchd recovery handles failures but cannot defend against malicious signed code running as that user. |
 | Availability | GitHub, tailnet, home network, powered and unlocked host, logged-in users and clock are dependencies. The guest can fail while chat and installation of published tags continue. The guest cannot recover a broken worker. The local supervisor requires no signer. It confirms a recent version and local Serve routing, not external reachability or model response. |
@@ -46,7 +48,7 @@ python3 -IB "$HOME/Library/Application Support/Lemma/Remote/app/remote_service.p
 python3 -IB "$HOME/Library/Application Support/Lemma/Remote/app/remote_service.py" updates-rc
 ```
 
-6. Verify the agent and local chat. Select RC on the phone. Check #1 and rollback on an isolated Mac test instance before authorizing a production RC. Avoid concurrent desktop or local updater operations.
+6. Verify the agent and local chat. Select RC on the phone. Check #13 and rollback on an isolated Mac test instance before authorizing a production RC. Avoid concurrent desktop or local updater operations.
 
 ```zsh
 python3 -IB "$HOME/Library/Application Support/Lemma/Remote/app/remote_service.py" status
