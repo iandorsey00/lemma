@@ -229,7 +229,11 @@ if __name__ == "__main__":
         if request.get("action") == "history" and request.get("history") and not supported:
             sys.exit("History requires an updated worker")
         reply = manage(Registry(DATA), request)
-        reply["multiple"] = multiple
+        if multiple:
+            reply["multiple"] = True
+        elif not reply.get("paired"):
+            # Preserve the 0.8 desktop bridge's exact unpaired reply.
+            reply = {"paired":False}
         if reply.get("paired"):
             reply["historySupported"] = supported
             reply["memorySupported"] = updater.web_version(installed(DATA))[:3] >= (0, 10, 0)

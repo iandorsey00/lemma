@@ -1,6 +1,9 @@
 """Disposable accounts. Browser protocol signatures are covered separately."""
 import json
 import secrets
+import subprocess
+import sys
+import os
 import threading
 import time
 import unittest
@@ -127,6 +130,15 @@ class Devices(unittest.TestCase):
             with self.assertRaises(Rejected):
                 self.request(key,"/memory",**edit)
         self.assertEqual(self.request("fixture","/memory",op="list")["rows"][0]["text"],"Garden")
+
+    def test_legacy_unpaired_controller_contract(self):
+        root=self.case.root/"Library/Application Support/Lemma/Remote"
+        (root/"app").mkdir(parents=True)
+        root.chmod(0o700)
+        (root/"app/VERSION").write_text("v0.8.0")
+        reply=subprocess.check_output([sys.executable,"-IB",web_release.ROOT/"remote_settings.py"],
+            env=dict(os.environ,HOME=str(self.case.root)),input=b'{"action":"status"}')
+        self.assertEqual(reply.strip(),b'{"paired": false}')
 
     def test_bounded_registry(self):
         for n in range(6):
