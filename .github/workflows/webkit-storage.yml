@@ -1,0 +1,34 @@
+name: WebKit storage study
+on:
+  push:
+    branches: [fix/webkit-pairing]
+    paths:
+      - scripts/pairing-probe.html
+      - scripts/probe_storage.py
+      - .github/workflows/webkit-storage.yml
+permissions:
+  contents: read
+jobs:
+  isolated:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.test-browsers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare disposable browser
+        run: |
+          python3 -m pip install playwright==1.66.1
+          python3 -m playwright install webkit
+          python3 -m playwright install --dry-run webkit
+      - name: Probe disposable profiles and reloads
+        run: HOME="$(mktemp -d)" python3 -B scripts/probe_storage.py
