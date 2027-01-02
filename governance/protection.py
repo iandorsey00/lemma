@@ -4,21 +4,16 @@ import json
 import subprocess
 
 REPO = "repos/iandorsey00/lemma"
-BRANCHES = ["refs/heads/" + name for name in
-            ("main", "dev/instances", "release/*", "release/**/*", "integration/*",
-             "integration/**/*", "operations", "review/release-governance",
-             "feature/release-bootstrap", "fix/rc1-acceptance", "fix/rc1-recovery")]
+BRANCHES = ["~ALL"]
+SCRATCH = ["refs/heads/"+prefix+pattern for prefix in ("work/", "codex/") for pattern in ("*", "**/*")]
 TAGS = ["refs/tags/v*"]
 
 
-def preview(app_id):
-    if app_id <= 0 or app_id == 15368:
-        raise ValueError("Use only the dedicated publisher's numeric GitHub App ID")
-
+def preview():
     def template(name, target, rules, bypass=None):
         return dict(name="Lemma " + name, target=target, enforcement="disabled",
                     conditions={"ref_name": {"include": BRANCHES if target == "branch" else TAGS,
-                                             "exclude": []}},
+                                             "exclude": SCRATCH if target == "branch" else []}},
                     rules=rules, bypass_actors=[bypass] if bypass else [])
 
     review = dict(required_approving_review_count=0, require_code_owner_review=False,
@@ -32,11 +27,11 @@ def preview(app_id):
             dict(type="deletion"), dict(type="non_fast_forward"),
             dict(type="pull_request", parameters=review),
             dict(type="required_status_checks", parameters=checks)]),
-        template("owner merge", "branch", [dict(type="update")],
-                 dict(actor_type="RepositoryRole", actor_id=5, bypass_mode="pull_request")),
+        template("owner changes", "branch", [dict(type="creation"), dict(type="update")],
+                 dict(actor_type="RepositoryRole", actor_id=5, bypass_mode="always")),
         template("immutable versions", "tag", [dict(type="update"), dict(type="deletion")]),
-        template("publisher only", "tag", [dict(type="creation")],
-                 dict(actor_type="Integration", actor_id=app_id, bypass_mode="always")),
+        template("owner publication", "tag", [dict(type="creation")],
+                 dict(actor_type="RepositoryRole", actor_id=5, bypass_mode="always")),
     ]
 
 
@@ -83,9 +78,9 @@ def inventory():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--preview", type=int, metavar="PUBLISHER_APP_ID")
+    parser.add_argument("--preview", action="store_true")
     args = parser.parse_args()
-    if args.preview is None:
+    if not args.preview:
         inventory()
     else:
-        print(json.dumps(preview(args.preview), indent=2))
+        print(json.dumps(preview(), indent=2))
