@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import signal
 import subprocess
@@ -24,9 +25,74 @@ DB = Registry(DATA)
 FLAG = DATA / "ready"
 
 
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Ambiguous Tailscale status")
+    return fields
+
+
+def private_route(serve, origin, port, listener):
+    """Require one complete private HTTPS binding. Never overlay sessions."""
+    if (not isinstance(serve, dict) or port not in ("8443", "8444")
+            or type(listener) is not int or not 1 <= listener <= 65535
+            or not re.fullmatch(r"https://[a-z0-9-]+(?:\.[a-z0-9-]+)+\.ts\.net:" + port, origin)):
+        return False
+    host = origin[8:].rsplit(":", 1)[0]
+    foreground = serve.get("Foreground", {})
+    if not isinstance(foreground, dict) or not all(isinstance(k, str) and k.strip() for k in foreground):
+        return False
+    seen = set()
+    for scope in [{k: v for k, v in serve.items() if k != "Foreground"}, *foreground.values()]:
+        if not isinstance(scope, dict) or scope.keys() - {"TCP", "Web", "AllowFunnel"}:
+            return False
+        tcp, web, funnel = (scope.get(key, {}) for key in ("TCP", "Web", "AllowFunnel"))
+        if not all(isinstance(item, dict) for item in (tcp, web, funnel)):
+            return False
+        # Preflight already prohibits Funnel. Fail closed on any active exposure.
+        if any(value is not False or name not in web for name, value in funnel.items()):
+            return False
+        if set(tcp) - {"8443", "8444"} or seen.intersection(tcp):
+            return False
+        if set(web) != {host + ":" + p for p in tcp}:
+            return False
+        for p, mode in tcp.items():
+            if not isinstance(mode, dict) or set(mode) != {"HTTPS"} or mode["HTTPS"] is not True:
+                return False
+            entry = web[host + ":" + p]
+            if not isinstance(entry, dict) or set(entry) != {"Handlers"}:
+                return False
+            handlers = entry["Handlers"]
+            if not isinstance(handlers, dict) or set(handlers) != {"/"}:
+                return False
+            root = handlers["/"]
+            if not isinstance(root, dict) or set(root) != {"Proxy"}:
+                return False
+            proxy = root["Proxy"]
+            match = isinstance(proxy, str) and re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/?", proxy)
+            if not match or int(match[1]) > 65535 or (p == port) != (int(match[1]) == listener):
+                return False
+        seen.update(tcp)
+    return port in seen
+
+
+def heartbeat(config, listener, version, started):
+    import web_release
+    info = query(config["ts"], "status")
+    expected = config.get("host", config["login"]), config["origin"].rsplit(":", 1)[0]+":8443"
+    if server_identity(info) != expected or info["Self"]["ID"] != config["node"]:
+        return False
+    serve = query(config["ts"], "serve", "status")
+    if private_route(serve, config["origin"], config.get("port", "8443"), listener):
+        web_release.write(DATA / "health", dict(version=version, started=started,
+                                              time=time.time(), pid=os.getpid()))
+    # Local readiness is independent of verified update health.
+    return True
+
+
 def query(ts, *args):
     return json.loads(subprocess.check_output([ts,*args,"--json"], timeout=10,
-                                              stderr=subprocess.DEVNULL))
+                                              stderr=subprocess.DEVNULL), object_pairs_hook=unique_fields)
 
 
 def secondary():
@@ -93,18 +159,8 @@ def run():
                     time.sleep(1)
                     break
                 if time.monotonic() >= check_at:
-                    info = query(config["ts"],"status")
-                    if (server_identity(info) != (config.get("host",session.login),
-                                                  session.origin.rsplit(":",1)[0]+":8443")
-                            or info["Self"]["ID"] != config["node"]):
+                    if not heartbeat(config, server.server_port, original, started):
                         break
-                    # Confirm the running process and the actual Serve proxy destination.
-                    serve = query(config["ts"], "serve", "status") or {}
-                    targets = [entry.get("Handlers", {}).get("/", {}).get("Proxy", "").rstrip("/")
-                               for entry in (serve.get("Web") or {}).values()]
-                    if f"http://127.0.0.1:{server.server_port}" in targets:
-                        web_release.write(DATA / "health", dict(version=original, started=started,
-                                          time=time.time(), pid=os.getpid()))
                     FLAG.write_text(str(os.getpid()))
                     check_at = time.monotonic()+20
                 server.handle_request()
