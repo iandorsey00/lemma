@@ -1,0 +1,22 @@
+# Supervised offline signing proposal • awaiting owner decision
+
+**No authority to sign or publish.** The [existing authority](../AUTHORIZATION.md) combines signing and publication. Disconnecting it mid-operation is unsafe. There is no approved offline mode. This design requires separate owner approval, independent implementation review and a disposable rehearsal before use. If any gate cannot be met, stop. Never substitute a manual tag, a weaker policy or a new trust root.
+
+## Two independent reviews
+
+Repository `iandorsey00/lemma`, open same-repository PRs targeting `dev/instances`. Recheck the reviewed base `46e0ba9a9db69f05a6e69171bc03fe50a3e8402c` before each review. Any change requires fresh review. Digests below cover raw Git blobs in order, first `release-manifest.txt` then `scripts/build-mac.zsh`.
+
+| Release | Commit | SHA-256 |
+| --- | --- | --- |
+| #2 stable v0.7.3 | `08a682e4c47ed8fd055b5981cba7bf962bd803c6` | `613d501b6f55971fb642f3c80a2dbfd2409a67609fb279c65030673d504cbfa9` <br> `52e56068dd98b08936f8ddc6e30e5c6436a4547df6d0044a9dbcd74f95271880` |
+| #16 candidate v0.11.0-rc.1 | `b659840317200d9de28ffd769dde7c391c091795` | `edfcd9b4dd925f673df1a3f871b76ff208b07c7541610fe20bbd0e28e225dfde` <br> `48be1f96def559a4e38dc46e35c2d38981e1f0e1fedc2df49eb103b7965e9626` |
+
+Check the [build policy](README.md) separately. The bridge needs no new digest. The candidate is blocked by the active allowlist. Accepting this procedure would grant no build approval. Do not apply rehearsal patches as part of signing.
+
+## Proposed ceremony for each tag
+
+1. On a clean connected verifier independent of the application and CI, obtain fresh GitHub evidence for the exact PR, base, ancestry, successful Linux and macOS **push** jobs on the head, unchanged workflow and absent tag. Review source, manifest, build inputs, permissions, schema, rollback and bilingual notes. Independently compare against GitHub on a second trusted screen. Bind the evidence and Git objects to a short-lived authenticated review packet. An unsigned export or screenshot alone cannot attest to CI. The verifier identity and evidence transport must be independently approved before use.
+2. Keep the existing trusted Ed25519 key in its isolated custody. Confirm its public fingerprint out of band against the deployed updater pin. No key transfer, agent forwarding, shared folders, network access, publication token or execution of candidate code on the signer. Import only bounded data from the verifier. Reject unauthenticated or stale evidence. Recompute the proposal and enforce all current checks with trusted local policy, including file restrictions, manifest and tag target. Check trusted time, suspension and revocation. If custody, fresh status or the approved authenticator cannot work offline, stop.
+3. The owner compares the complete proposal on the trusted display and explicitly authorizes **one** signing operation. Retain user-verified passkey authentication at the trusted origin, the 15-minute proposal limit and single-use challenge bound to operation, nonce, deadline and digest for at most 120 seconds. No reusable consent. Consume authorization durably before signing. Produce the existing SSH-signed annotated Git tag format. Journal the decision, proposal digest and object ID without secrets. Quarantine uncertain results on interruption.
+4. Transfer only the signed public object and review record back. Independently verify exact bytes, object ID, name, commit, proposal digest, notes and SSH signature with the separately pinned public key using the receiving updater's verification rules. Test the bridge with the historical 0.7.1 verifier and the candidate with 0.7.3 in isolation. Immediately before any push recheck live evidence, authorization validity, suspension and tag absence. Require separate explicit owner publication consent bound to that exact object. Use the scoped publisher for one create-only ref. Never force or replace. Fetch afresh and repeat verification. On uncertainty reconcile the remote object before any retry. A conflict, expiry or changed evidence stops the process and requires fresh review.
+5. Installation requires separate paired-device confirmation. Supervise the bridge first, verify service health, recovery and backup, then reconsider the candidate for the opted-in account only. Leave other accounts on Stable. No candidate approval is implied by a successful bridge.
