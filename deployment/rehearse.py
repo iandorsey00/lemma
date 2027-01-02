@@ -20,7 +20,7 @@ from scripts.fixtures import web_release_071 as legacy
 from scripts import updater
 import web_release as web
 
-CANDIDATE = "62f1264ef488a2aabf0d833ff1f92274457b8e9d"
+CANDIDATE = "b659840317200d9de28ffd769dde7c391c091795"
 TARGET = "v0.11.0-rc.1"
 TEST_BARRIER = "e0390f8e280fd490452f5feb674b1e732d43c019"
 LEGACY = "342da1b7ff37b76c7bc63ba814ef500157e5083d"
@@ -242,10 +242,39 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
             real(["node", publisher, BASE, CANDIDATE, TARGET], cwd=root, env=env, check=True)
             ready = confirmed_install(CANDIDATE, TARGET, recovery)
             check_candidate()
+            # Exercise the installed candidate's Offer instead of the kit's
+            # historical controller. The old supervisor lacks the final guard.
+            path = self.data/"Recovery/web_release.py"
+            def load_release(file):
+                spec = importlib.util.spec_from_file_location("rehearsal_release", file)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                module.DATA, module.JOB, module.STATE = self.data, web.JOB, web.STATE
+                return module
+            client = load_release(self.app/"web_release.py")
+            offer = client.Offer()
+            generation = self.db.check("key")
+            with self.assertRaises(PermissionError):
+                offer.request(self.db, generation, "/restore", {})
+            # Use the candidate's real local refresh in this disposable tree.
+            script = """import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import remote_service, web_release
+remote_service.DATA = Path(sys.argv[1]).parent
+web_release.JOB = remote_service.DATA/"jobs/current"
+remote_service.refresh_recovery()"""
+            real([sys.executable, "-IB", "-c", script, self.app], env=env, check=True)
+            recovery = load_release(path)
             for expected in ("v0.7.3", TARGET):
-                confirm = self.send("/restore")["confirmation"]
+                if expected == TARGET:
+                    # Return using the legacy bridge request contract.
+                    confirm = self.send("/restore")["confirmation"]
+                    self.send("/install", **confirm)
+                else:
+                    confirm = offer.request(self.db, generation, "/restore", {})["confirmation"]
+                    offer.request(self.db, generation, "/install", confirm)
                 self.assertEqual(confirm["confirm"], expected)
-                self.send("/install", **confirm)
                 with patch.object(recovery, "wait_for_health", ready):
                     recovery.supervise()
                 self.assertEqual(web.installed(self.data), expected)

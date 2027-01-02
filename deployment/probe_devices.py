@@ -10,6 +10,7 @@ from remote_service import DB, refresh_recovery
 sys.path.insert(0, str(home))
 from remote_settings import manage
 from remote_chat import Rejected
+from web_release import Offer
 
 primary = DB.check("key")
 peer = DB.enroll(DB.invite("Notebook"), "fixture-peer")["generation"]
@@ -34,6 +35,12 @@ except ValueError:
     pass
 refresh_recovery()
 assert status(peer)["recoveryReady"]
+offer = Offer()
+try:
+    offer.request(DB, primary, "/restore", {})
+    raise AssertionError("Single-browser restore allowed while peer exists")
+except PermissionError:
+    pass
 assert change("updates", limit="stable")["limit"] == "stable"
 assert status(primary)["limit"] == "rc"
 change("revoke")

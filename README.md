@@ -1,3 +1,5 @@
+> Operations review only. Start with [deployment](DEPLOYMENT.md), [signing](AUTHORIZATION.md), [the rehearsal](REHEARSAL.md) and [distribution terms](THIRD_PARTY_NOTICES.md). The application notes below are historical. Do not package this checkout as the RC.
+
 # Lemma
 
 For an isolated signing guest, travel checks and disaster recovery start with [deployment](DEPLOYMENT.md).

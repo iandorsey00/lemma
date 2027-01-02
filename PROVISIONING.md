@@ -103,7 +103,7 @@ git status --short
 sudo ./setup-release-authority.sh --install --owner-approved
 ```
 
-This installs root-owned files under /opt/lemma-authority and a disabled systemd unit, creates a nologin signer and private /var/lib/lemma-signer/.lemma-authority and /etc/lemma-authority directories. Rerun the same revision after interruption. Existing differing code stops installation. For upgrades suspend, archive state and stage a newly reviewed installation separately. Never permit a candidate to update the guest.
+This installs root-owned files including LICENSE and THIRD_PARTY_NOTICES.md under /opt/lemma-authority and a disabled systemd unit, creates a nologin signer and private /var/lib/lemma-signer/.lemma-authority and /etc/lemma-authority directories. Rerun the same revision after interruption. Existing differing code stops installation. For upgrades suspend, archive state and stage a newly reviewed installation separately. Never permit a candidate to update the guest.
 
 Create configuration once. Use the exact private HTTPS origin without trailing slash, actual proxy login, public pin algorithm and blob without comments. For practice use a placeholder App ID and positive placeholder installation number. Leave the two key paths unchanged. Avoid shell history, backups of the editor buffer and printing credentials.
 
@@ -120,7 +120,7 @@ Enroll at the console with the guest service stopped. Open the guest bookmark in
 sudo ./setup-release-authority.sh --enroll --owner-approved
 ```
 
-Practice with no release or App key. Reload Safari, tap Test passkey without signing, check a real open proposal, then Reject. Confirm that publication is disabled. Test access denials. Press Control-C to finish.
+Practice with no release or App key. Reload Safari, tap Test passkey without signing, check the eligible open bridge proposal (#2), then Reject. Expect an unapproved candidate digest to be refused. Never patch the installed verifier to make this practice pass. Confirm that publication is disabled. Test access denials. Press Control-C to finish.
 
 ```sh
 sudo ./setup-release-authority.sh --practice --owner-approved
