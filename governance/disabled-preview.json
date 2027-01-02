@@ -1,0 +1,145 @@
+[
+  {
+    "name": "Lemma branch integrity",
+    "target": "branch",
+    "enforcement": "disabled",
+    "conditions": {
+      "ref_name": {
+        "include": [
+          "refs/heads/main",
+          "refs/heads/dev/instances",
+          "refs/heads/release/*",
+          "refs/heads/release/**/*",
+          "refs/heads/integration/*",
+          "refs/heads/integration/**/*",
+          "refs/heads/operations",
+          "refs/heads/review/release-governance",
+          "refs/heads/feature/release-bootstrap",
+          "refs/heads/fix/rc1-acceptance",
+          "refs/heads/fix/rc1-recovery"
+        ],
+        "exclude": []
+      }
+    },
+    "rules": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      },
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 0,
+          "require_code_owner_review": false,
+          "dismiss_stale_reviews_on_push": true,
+          "require_last_push_approval": false,
+          "required_review_thread_resolution": true,
+          "allowed_merge_methods": [
+            "merge"
+          ]
+        }
+      },
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "strict_required_status_checks_policy": true,
+          "required_status_checks": [
+            {
+              "context": "test (ubuntu-latest)",
+              "integration_id": 15368
+            },
+            {
+              "context": "test (macos-latest)",
+              "integration_id": 15368
+            }
+          ]
+        }
+      }
+    ],
+    "bypass_actors": []
+  },
+  {
+    "name": "Lemma owner merge",
+    "target": "branch",
+    "enforcement": "disabled",
+    "conditions": {
+      "ref_name": {
+        "include": [
+          "refs/heads/main",
+          "refs/heads/dev/instances",
+          "refs/heads/release/*",
+          "refs/heads/release/**/*",
+          "refs/heads/integration/*",
+          "refs/heads/integration/**/*",
+          "refs/heads/operations",
+          "refs/heads/review/release-governance",
+          "refs/heads/feature/release-bootstrap",
+          "refs/heads/fix/rc1-acceptance",
+          "refs/heads/fix/rc1-recovery"
+        ],
+        "exclude": []
+      }
+    },
+    "rules": [
+      {
+        "type": "update"
+      }
+    ],
+    "bypass_actors": [
+      {
+        "actor_type": "RepositoryRole",
+        "actor_id": 5,
+        "bypass_mode": "pull_request"
+      }
+    ]
+  },
+  {
+    "name": "Lemma immutable versions",
+    "target": "tag",
+    "enforcement": "disabled",
+    "conditions": {
+      "ref_name": {
+        "include": [
+          "refs/tags/v*"
+        ],
+        "exclude": []
+      }
+    },
+    "rules": [
+      {
+        "type": "update"
+      },
+      {
+        "type": "deletion"
+      }
+    ],
+    "bypass_actors": []
+  },
+  {
+    "name": "Lemma publisher only",
+    "target": "tag",
+    "enforcement": "disabled",
+    "conditions": {
+      "ref_name": {
+        "include": [
+          "refs/tags/v*"
+        ],
+        "exclude": []
+      }
+    },
+    "rules": [
+      {
+        "type": "creation"
+      }
+    ],
+    "bypass_actors": [
+      {
+        "actor_type": "Integration",
+        "actor_id": 123456,
+        "bypass_mode": "always"
+      }
+    ]
+  }
+]
