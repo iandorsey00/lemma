@@ -1,3 +1,5 @@
+> **Phase 8B.5** — Follow [the heartbeat hotfix card](HEARTBEAT.md). Older release and installation steps below are historical only.
+
 # Supervised release card · 8B.4 → 8B.5
 
 **Hold at each unchecked gate.** The independent encrypted restore, physical Safari acceptance and real disposable recovery drill stand. Keep the verified backup available. Never expose restored data or production credentials to development tools. The [five frozen inputs](RELEASE-GOVERNANCE.md) stay open and unchanged. No application build from this kit.

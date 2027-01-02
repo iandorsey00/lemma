@@ -1,3 +1,5 @@
+> **Phase 8B.5** — Follow [the heartbeat hotfix card](HEARTBEAT.md). Older release and installation steps below are historical only.
+
 > Supervised release draft. Start with the [owner checklist and two-Mac handoffs](OWNER-CHECKLIST.md), [encrypted backup](HOUSEHOLD-BACKUP.md) and [release gates](RELEASE-GOVERNANCE.md). The VM, online authority and application guidance below is historical. Do not provision services or package this checkout as the application.
 
 # Lemma

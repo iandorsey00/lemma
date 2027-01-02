@@ -1,3 +1,5 @@
+> **Phase 8B.5** — Follow [the heartbeat hotfix card](HEARTBEAT.md). Older release and installation steps below are historical only.
+
 # Phase 8B.4 supervised gates
 
 **Hold publication.** Keep the application frozen. Use the existing Studio administrator and independent MacBook for encrypted backup and future supervised owner signing. No new administrator, VM, signing service, remote signing or publisher App. Nothing here grants permission to change GitHub, approve a digest, sign, publish or install.

@@ -9,8 +9,8 @@ import * as active from '../authority/proposal.mjs';
 
 const root = fileURLToPath(new URL('../',import.meta.url));
 const base = '46e0ba9a9db69f05a6e69171bc03fe50a3e8402c';
-const boot = '08a682e4c47ed8fd055b5981cba7bf962bd803c6';
-const rc = 'b659840317200d9de28ffd769dde7c391c091795';
+const boot = '713a2c494adcacc0f56c7f6cf6cfa86c4245bb61';
+const rc = '123c4857cac8ae6dafd3e69d8da46d415e388543';
 const history = '42de9e268ebbe8aaf4465e664d5396dd5e583580';
 const digest = '48be1f96def559a4e38dc46e35c2d38981e1f0e1fedc2df49eb103b7965e9626';
 const temp = mkdtempSync(join(tmpdir(),'lemma-policy-'));
@@ -37,7 +37,7 @@ try {
   assert.throws(()=>active.inspect(dir,base,rc),denied);
   assert.throws(()=>inspect(history),denied);
   assert.equal(active.hash(active.git(dir,['cat-file','blob',rc+':scripts/build-mac.zsh'])),digest);
-  for (const [pr,sha,version] of [[2,boot,'v0.7.3'],[16,rc,'v0.11.0-rc.1']]) {
+  for (const [pr,sha,version] of [[21,boot,'v0.7.4'],[22,rc,'v0.11.0-rc.2']]) {
     assert.equal(inspect(sha).manifest.version,version);
     for (const [path,content,error] of [
       ['scripts/build-mac.zsh','# unapproved',denied],
@@ -58,6 +58,8 @@ try {
         git('update-ref','refs/review/base',base);
       });
       assert.equal(proposal.tag,version);
+      assert.equal(proposal.minimumUpdater, sha === boot ? 'v0.7.1' : 'v0.7.4');
+      assert.equal(proposal.rollback, sha === boot ? 'manual' : 'supervised');
       console.log(JSON.stringify({repository:proposal.repository, pr, base, sha, channel:proposal.channel,
         tag:version, manifest:proposal.manifest, manifestDigest:proposal.manifestDigest,
         build:active.hash(active.git(dir,['cat-file','blob',sha+':scripts/build-mac.zsh'])),

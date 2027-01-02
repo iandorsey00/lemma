@@ -47,8 +47,8 @@ class Governance(unittest.TestCase):
             notices.assemble(dest)
             with self.assertRaises(FileExistsError):
                 notices.assemble(dest)
-            for label, version, commit in (("bridge", "0.7.3", notices.BOOT),
-                                           ("candidate", "0.11.0-rc.1", notices.RC)):
+            for label, version, commit in (("bridge", "0.7.4", notices.BOOT),
+                                           ("candidate", "0.11.0-rc.2", notices.RC)):
                 with zipfile.ZipFile(dest/f"{label}-review.zip") as outer:
                     for name, digest in notices.DIGESTS.items():
                         self.assertEqual(hashlib.sha256(outer.read(name)).hexdigest(), digest)

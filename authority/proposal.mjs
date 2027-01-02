@@ -144,8 +144,9 @@ export async function prepareFromRefs(dir, pr, created, api, fetchRefs) {
   }
   const source = inspect(dir,base,sha);
   const tag = source.manifest.version;
+  const bridge = ['v0.7.3','v0.7.4'].includes(tag);
   return {format:1, repository,repoId,pr,sha,base,tag,channel:channel(tag), ...source,
     ci:await checks(sha,api), schemaChange:false, target:'web+worker',
-    minimumUpdater:tag === 'v0.7.3' ? 'v0.7.1':'v0.7.3',
-    rollback:tag === 'v0.7.3' ? 'manual':'supervised', created,expires:created+900};
+    minimumUpdater:bridge ? 'v0.7.1' : tag === 'v0.11.0-rc.2' ? 'v0.7.4' : 'v0.7.3',
+    rollback:bridge ? 'manual':'supervised', created,expires:created+900};
 }
