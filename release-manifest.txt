@@ -1,0 +1,7 @@
+{
+  "version": "v0.7.4",
+  "components": ["web", "worker"],
+  "schema": 1,
+  "en": "Validates private Tailscale Serve routes for recovery heartbeats, including foreground sessions.",
+  "zh": "验证私有 Tailscale Serve 路由以生成恢复心跳，支持前台会话。"
+}

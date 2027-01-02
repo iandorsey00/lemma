@@ -12,6 +12,10 @@ Lemma can chat, search a selected folder, critique plans and cite passages. The 
 
 Lemma provides per-account settings and a local chat request contract. Before remote use, bind authenticated devices to separate account workers, verify denial across accounts and test revocation. Then test private connectivity. Keep Ollama on loopback.
 
+## Phase 7D.1 · Remote release management
+
+Prioritize the 0.7.3 maintenance bootstrap before 0.8.0 candidate rollout and Phase 7C conversation continuity. Validate the historical stable updater, signed channel transitions, browser-specific permissions and independent recovery on a test Mac. See [release operations](RELEASES.md). Native installation and independent signing-device provisioning remain separate milestones.
+
 ## Proposed next steps
 
 1. Evaluate memory and retrieval on everyday tasks. Check for stale preferences, missed evidence and unwanted searches. Decide whether selective retrieval is useful before increasing memory capacity.

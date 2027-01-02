@@ -1,0 +1,40 @@
+name: Prepare unsigned release review
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Reviewed full commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Record immutable review inputs
+        env:
+          EXPECTED_COMMIT: ${{ inputs.commit }}
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          if not re.fullmatch("[0-9a-f]{40}", commit) or commit != os.environ["EXPECTED_COMMIT"]:
+              raise SystemExit("Expected the reviewed commit")
+          def blob(path):
+              return subprocess.check_output(["git", "show", commit + ":" + path])
+          manifest = blob("release-manifest.txt")
+          version = json.loads(manifest)["version"]
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-(?:rc|dev)\.[0-9]+)?", version):
+              raise SystemExit("Invalid version")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              print("## Unsigned release review", version, file=out)
+              print("Commit", commit, file=out)
+              for path in ["release-manifest.txt", "web_modules.txt", "macOS/Info.plist"]:
+                  print("\n", path, hashlib.sha256(blob(path)).hexdigest(), file=out)
+          PY
