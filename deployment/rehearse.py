@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from unittest.mock import patch
 
@@ -15,18 +16,19 @@ sys.path.insert(0, str(ROOT))
 import remote_service
 from test_candidate_policy import stage_candidate_policy
 from governance.supervised import Disposable
+from governance import repair, supervised
 from deployment.snapshot import snapshot, REMOTE
 import test_release_management as fixtures
 from scripts.fixtures import web_release_071 as legacy
 from scripts import updater
 import web_release as web
 
-CANDIDATE = "b659840317200d9de28ffd769dde7c391c091795"
-TARGET = "v0.11.0-rc.1"
+CANDIDATE = "123c4857cac8ae6dafd3e69d8da46d415e388543"
+TARGET = "v0.11.0-rc.2"
 TEST_BARRIER = "e0390f8e280fd490452f5feb674b1e732d43c019"
 LEGACY = "342da1b7ff37b76c7bc63ba814ef500157e5083d"
 BASE = "46e0ba9a9db69f05a6e69171bc03fe50a3e8402c"
-BOOT = "08a682e4c47ed8fd055b5981cba7bf962bd803c6"
+BOOT = "713a2c494adcacc0f56c7f6cf6cfa86c4245bb61"
 HISTORY = "42de9e268ebbe8aaf4465e664d5396dd5e583580"
 MODELS = "4959837327f6c28a0bc1f4997c8458f532a96a09"
 MEMORY = "e5f66ba52ab482f46b865f2b2edebd1ea9abd85f"
@@ -38,6 +40,11 @@ provision_agent = remote_service.recovery_agent
 
 class Journey(fixtures.Account):
     direct = False
+
+    def live(self, version):
+        # Account.setUp normally seeds a fabricated heartbeat. The journey
+        # instead starts the installed worker once the first bridge is present.
+        pass
 
     def runTest(self):
         root, repo = self.root, self.root / "fixture.git"
@@ -55,6 +62,12 @@ class Journey(fixtures.Account):
         git("fetch", "-q", "--no-tags", ROOT, MODELS + ":refs/heads/models")
         git("fetch", "-q", "--no-tags", ROOT, MEMORY + ":refs/heads/memory")
         git("fetch", "-q", "--no-tags", ROOT, CANDIDATE + ":refs/heads/mobile")
+        # The fixed 0.7.1 package list requires the helper in remote_service.
+        git("fetch", "-q", "--no-tags", ROOT, BOOT + ":refs/heads/bridge")
+        def validator_source(sha):
+            service = git("show", sha+":remote_service.py")
+            return service[service.index("def unique_fields"):service.index("def secondary")]
+        self.assertEqual(validator_source(BOOT), validator_source(CANDIDATE))
         application = git("show", CANDIDATE+":memory.py")
         self.assertEqual(application, git("show", MEMORY+":memory.py"))
         validator = (ROOT/"deployment/memory_format.py").read_text()
@@ -112,7 +125,7 @@ class Journey(fixtures.Account):
             return result
 
         if self.direct:
-            releases = [("v0.7.3", BOOT)]
+            releases = [("v0.7.4", BOOT)]
         else:
             history, models, memory = map(synchronized_fixture, (HISTORY, MODELS, MEMORY))
             stable = promotion(RC, "v0.8.0")
@@ -120,7 +133,7 @@ class Journey(fixtures.Account):
             stable_history = promotion(history, "v0.9.0")
             subprocess.run(["/usr/bin/ssh-keygen", "-qt", "ed25519", "-N", "", "-f", "test"],
                            cwd=root, check=True, env=env)
-            releases = [("v0.7.3", BOOT), ("v0.8.0-rc.1", RC), ("v0.8.0", stable),
+            releases = [("v0.7.4", BOOT), ("v0.8.0-rc.1", RC), ("v0.8.0", stable),
                         ("v0.9.0-rc.1", history)]
         pin = (root/"test.pub").read_bytes()
         real_pin = subprocess.check_output([ROOT/"setup-release-authority.sh", "--check-pin",
@@ -144,10 +157,7 @@ class Journey(fixtures.Account):
             if args[0] == "/usr/bin/xcrun" and sys.platform != "darwin":
                 (kwargs["cwd"]/"verify-browser").write_bytes(b"fixture")
                 return
-            result = real(args, **kwargs)
-            if args[-1] == "self-test":
-                self.live(web.installed(self.data))
-            return result
+            return real(args, **kwargs)
 
         self.enter(patch.object(subprocess, "run", commands))
         markers = [root/".config/local-intelligence/memory-personal.json", root/"conversation",
@@ -167,17 +177,42 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
                           env=env, input=json.dumps(request).encode(), stdout=subprocess.PIPE, check=True)
             return json.loads(result.stdout)
 
+        child = None
+
+        def stop_worker():
+            if child is not None and child.poll() is None:
+                child.terminate()
+                child.wait(timeout=10)
+
+        self.addCleanup(stop_worker)
+
+        def start_worker(version, since):
+            nonlocal child
+            stop_worker()
+            self.assertEqual(web.installed(self.data), version)
+            layout = "foreground" if version in ("v0.7.4", TARGET) else "legacy"
+            child = subprocess.Popen([sys.executable, "-IB", ROOT/"deployment/serve_fixture.py",
+                                      self.data, layout], env=env)
+            deadline = time.monotonic()+12
+            while time.monotonic() < deadline:
+                self.assertIsNone(child.poll(), "Worker stopped before verifying Serve")
+                if web.healthy(version, since) and web.read(self.data/"health").get("pid") == child.pid:
+                    return
+                time.sleep(0.1)
+            self.fail("Missing private Serve heartbeat")
+
         def confirmed_install(sha, tag, recovery):
             confirmation = self.send("/updates")["confirmation"]
             self.assertEqual(confirmation["commit"], sha)
             self.send("/install", **confirmation)
             self.assertTrue(self.send("/software")["busy"])
-            # No browser active during installation. Simulate only the worker heartbeat.
+            # Simulate launchd restart only. Keep the real health wait and checks.
+            wait = recovery.wait_for_health
             def ready(version, since):
                 self.assertEqual(web.installed(self.data), version)
                 self.assertEqual(web.read(web.JOB)["phase"], "checking_health")
-                self.live(version)
-                return recovery.healthy(version, since)
+                start_worker(version, since)
+                return wait(version, since)
             with patch.object(recovery, "wait_for_health", ready):
                 recovery.supervise()
             self.assertEqual(self.send("/software")["phase"], "completed")
@@ -219,11 +254,53 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
                      cwd=root, env=env, check=True)
             self.assertFalse(web.JOB.exists())
             if sha == BOOT:
-                offer = legacy.Offer()
-                info = offer.check("demo")
-                self.assertEqual(info["latest"], tag)
-                offer.install("demo", dict(confirm=tag, token=info["token"]), lambda: True)
+                if self.direct:
+                    # Reproduce the 0.7.1 package layout on the published bridge.
+                    git("checkout", "--quiet", "--detach", "08a682e4c47ed8fd055b5981cba7bf962bd803c6",
+                        cwd=checkout)
+                    self.app.rename(root/"original-071")
+                    legacy.package(checkout, self.app, root/"test.pub", root/"test.pub")
+                    child = subprocess.Popen([sys.executable, "-IB", ROOT/"deployment/serve_fixture.py",
+                                              self.data, "foreground"], env=env)
+                    for _ in range(120):
+                        self.assertIsNone(child.poll())
+                        if (self.data/"ready").exists():
+                            break
+                        time.sleep(.1)
+                    self.assertTrue((self.data/"ready").exists())
+                    self.assertFalse((self.data/"health").exists())
+                    stop_worker()
+                    with patch.object(supervised, "REMOTE", str(repo)):
+                        with self.assertRaises(ValueError):
+                            repair.stage(trial.ids[TARGET])
+                        digests = repair.stage(trial.ids[tag])
+                    with self.assertRaises(ValueError):
+                        repair.exchange("activate", ("0"*64, digests[1]))
+                    web.JOB.touch()
+                    with self.assertRaises(ValueError):
+                        repair.exchange("activate", digests)
+                    web.JOB.unlink()
+                    repair.exchange("activate", digests)
+                    repair.exchange("restore", digests)
+                    self.assertEqual(web.installed(self.data), "v0.7.3")
+                    self.assertEqual(web.digest(self.app), digests[0])
+                    repair.exchange("activate", digests)
+                    print("Reproduced ready without health, signed local repair and rollback passed")
+                else:
+                    offer = legacy.Offer()
+                    info = offer.check("demo")
+                    self.assertEqual(info["latest"], tag)
+                    offer.install("demo", dict(confirm=tag, token=info["token"]), lambda: True)
                 self.assertEqual(self.db.path.read_bytes(), trust)
+                start_worker(tag, time.time())
+                if self.direct:
+                    # Hold longer than the production freshness window, even on fast CI.
+                    before = web.read(self.data/"health")
+                    time.sleep(42)
+                    after = web.read(self.data/"health")
+                    self.assertEqual((after["started"], after["pid"]), (before["started"], child.pid))
+                    self.assertGreater(after["time"], before["time"])
+                    self.assertTrue(web.healthy(tag, before["started"]))
                 # Write real recovery copy and plist. Never call launchctl.
                 with patch.multiple(remote_service, DATA=self.data, ROOT=self.app,
                                     PLIST=root/"agent.plist"), patch.object(remote_service, "ctl"):
@@ -238,7 +315,6 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
                 trust = self.db.path.read_bytes()
             else:
                 ready = confirmed_install(sha, tag, recovery)
-            self.live(tag)
             self.assertEqual(web.installed(self.data), tag)
             self.assertEqual(self.db.path.read_bytes(), trust)
             self.assertEqual((self.app/"release.pub").read_bytes(), pin)
@@ -265,7 +341,7 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
                 import plistlib
                 info = plistlib.loads((bundle/"Info.plist").read_bytes())
                 self.assertEqual(info["CFBundleShortVersionString"], "0.11.0")
-                self.assertEqual(info["CFBundleVersion"], "15")
+                self.assertEqual(info["CFBundleVersion"], "16")
                 resources = bundle/"Resources"
                 self.assertEqual((resources/"release.pub").read_bytes(), (root/"test.pub").read_bytes())
                 for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
@@ -296,7 +372,7 @@ web_release.JOB = remote_service.DATA/"jobs/current"
 remote_service.refresh_recovery()"""
             real([sys.executable, "-IB", "-c", script, self.app], env=env, check=True)
             recovery = load_release(path)
-            for expected in ("v0.7.3", TARGET):
+            for expected in ("v0.7.4", TARGET):
                 if expected == TARGET:
                     # Return using the legacy bridge request contract.
                     confirm = self.send("/restore")["confirmation"]
@@ -361,7 +437,6 @@ remote_service.refresh_recovery()"""
         for tag, sha in (("v0.9.0", stable_history), ("v0.9.1-rc.1", models)):
             real(["node", publisher, BASE, sha, tag], cwd=root, env=env, check=True)
             ready = confirmed_install(sha, tag, recovery)
-            self.live(tag)
             self.assertEqual(self.db.path.read_bytes(), trust)
             self.assertEqual((self.app/"release.pub").read_bytes(), pin)
             print("Installed and checked", tag, flush=True)
@@ -385,7 +460,6 @@ remote_service.refresh_recovery()"""
                          ("v0.10.0", promotion(memory, "v0.10.0")), (TARGET, CANDIDATE)):
             real(["node", publisher, BASE, sha, tag], cwd=root, env=env, check=True)
             confirmed_install(sha, tag, recovery)
-            self.live(tag)
             self.assertEqual(self.db.path.read_bytes(), trust)
             self.assertEqual((self.app/"release.pub").read_bytes(), pin)
             print("Installed and checked", tag, flush=True)

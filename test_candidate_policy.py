@@ -35,7 +35,7 @@ class LicenseBuildReview(unittest.TestCase):
     def test_documented_zsh_review(self):
         guide = (ROOT/"policy/README.md").read_text()
         command = guide.split("```zsh\n", 1)[1].split("```", 1)[0]
-        candidate = "b659840317200d9de28ffd769dde7c391c091795"
+        candidate = "123c4857cac8ae6dafd3e69d8da46d415e388543"
         baseline = "34c119cca6354647cfeab062e6d3ccf80cbc2794"
         self.assertIn(f'CANDIDATE = "{candidate}"', (ROOT/"deployment/rehearse.py").read_text())
         with tempfile.TemporaryDirectory() as tmp:

@@ -16,11 +16,11 @@ from scripts.fixtures import updater_071
 
 REMOTE = "https://github.com/iandorsey00/lemma.git"
 RELEASES = {
-    "v0.7.3": ("08a682e4c47ed8fd055b5981cba7bf962bd803c6", "stable",
-               "613d501b6f55971fb642f3c80a2dbfd2409a67609fb279c65030673d504cbfa9",
+    "v0.7.4": ("713a2c494adcacc0f56c7f6cf6cfa86c4245bb61", "stable",
+               "16b5940e3868e93cf058ff5b2ab87211e2bb040026fcce55ab0f280f2d0a9e7f",
                "52e56068dd98b08936f8ddc6e30e5c6436a4547df6d0044a9dbcd74f95271880"),
-    "v0.11.0-rc.1": ("b659840317200d9de28ffd769dde7c391c091795", "rc",
-                     "edfcd9b4dd925f673df1a3f871b76ff208b07c7541610fe20bbd0e28e225dfde",
+    "v0.11.0-rc.2": ("123c4857cac8ae6dafd3e69d8da46d415e388543", "rc",
+                     "04dae5734d5f12fd6c0868bd6b5ba250a4de2d0c71ca3c4c686520d5b4365d89",
                      "48be1f96def559a4e38dc46e35c2d38981e1f0e1fedc2df49eb103b7965e9626")
 }
 
@@ -55,7 +55,7 @@ def verify(directory, tag, oid, pin):
     require(git(directory, "cat-file", "-t", oid) == b"tag\n")
     raw = git(directory, "cat-file", "tag", oid)
     with tempfile.TemporaryDirectory() as tmp:
-        if tag == "v0.7.3":
+        if tag == "v0.7.4":
             actual = updater_071.authenticate(raw, tag, pin, Path(tmp))
         else:
             actual = updater.authenticate(raw, tag, pin, Path(tmp), web=True)

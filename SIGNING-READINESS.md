@@ -1,6 +1,6 @@
 # Phase 8B.4 · supervised MacBook signing
 
-**Preparation only.** The owner signs locally and later makes a separate publication decision. No always-on service, VM, GitHub App or automatic signing. The iPhone installs previously authorized updates. The [disposable drill](OWNER-CHECKLIST.md) exercises the real Git SSH tag format and both receiving verification paths. It accepts no production signing parameter. Commands below describe a future owner-only session after separate approval. Never give a private key, agent socket or publication token to Codex or CI.
+**Preparation only.** The owner signs locally and later makes a separate publication decision. No always-on service, VM, GitHub App or automatic signing. The iPhone installs previously authorized updates. The [disposable drill](HEARTBEAT.md) exercises the real Git SSH tag format and both receiving verification paths. It accepts no production signing parameter. Commands below describe a future owner-only session after separate approval. Never give a private key, agent socket or publication token to Codex or CI.
 
 ## Gate zero · custody
 
@@ -10,7 +10,7 @@ If compromise cannot reasonably be excluded, suspend publication and installatio
 
 ## 1 · prepare without credentials
 
-Use the independently reviewed operations checkout on a clean machine. No candidate checkout, filter, submodule, hook, build or test runs on a signer. Do the disposable checks before making any key available. Keep the release key disconnected during review and GitHub authentication. Use the [frozen table](RELEASE-GOVERNANCE.md). For each release select only one tag and repeat the complete procedure.
+Use the independently reviewed operations checkout on a clean machine. No candidate checkout, filter, submodule, hook, build or test runs on a signer. Do the disposable checks before making any key available. Keep the release key disconnected during review and GitHub authentication. Use the [frozen table](HEARTBEAT.md). For each release select only one tag and repeat the complete procedure.
 
 ```zsh
 node governance/verify.mjs --live
@@ -21,17 +21,17 @@ Check both commands succeeded. The live review uses gh read access, pinned objec
 
 ## 2 · owner decision to sign only
 
-Example selection is the bridge. For the RC use exactly the #16 row's SHA and v0.11.0-rc.1 only after supervised bridge acceptance. Do this in a trusted shell without shared agents, shell tracing, external Git settings or credential helpers. Use absolute paths and a fresh dedicated zsh session for each tag. The bare repository must be created locally and remain under sole operator control.
+Example selection is the bridge. For the RC use exactly the #22 row's SHA and v0.11.0-rc.2 only after supervised bridge acceptance. Do this in a trusted shell without shared agents, shell tracing, external Git settings or credential helpers. Use absolute paths and a fresh dedicated zsh session for each tag. The bare repository must be created locally and remain under sole operator control.
 
 ```zsh
 set -eu -o pipefail
 umask 077
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1
 unset GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT SSH_AUTH_SOCK
-tag=v0.7.3
-sha=08a682e4c47ed8fd055b5981cba7bf962bd803c6
+tag=v0.7.4
+sha=713a2c494adcacc0f56c7f6cf6cfa86c4245bb61
 case "${tag}/${sha}" in
-  v0.7.3/08a682e4c47ed8fd055b5981cba7bf962bd803c6|v0.11.0-rc.1/b659840317200d9de28ffd769dde7c391c091795) ;;
+  v0.7.4/713a2c494adcacc0f56c7f6cf6cfa86c4245bb61|v0.11.0-rc.2/123c4857cac8ae6dafd3e69d8da46d415e388543) ;;
   *) echo "Unexpected release" >&2; exit 1 ;;
 esac
 session=$(mktemp -d "$HOME/lemma-review.XXXXXXXX")

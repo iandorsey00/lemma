@@ -24,7 +24,7 @@ The second inert diff [license-build.patch](license-build.patch) follows the his
   set -o pipefail
   export GIT_NO_REPLACE_OBJECTS=1
   app=$(sed -n 's/^CANDIDATE = "\(.*\)"/\1/p' deployment/rehearse.py)
-  if [[ "$app" != b659840317200d9de28ffd769dde7c391c091795 ]] ||
+  if [[ "$app" != 123c4857cac8ae6dafd3e69d8da46d415e388543 ]] ||
      [[ "$(git cat-file -t "$app")" != commit ]]; then
     print -u2 "Stop. Missing or unexpected candidate commit."
     exit 1
@@ -40,6 +40,6 @@ Stop on any command failure or digest mismatch. Keep the braces because zsh can 
 HOME="$(mktemp -d)" python3 -Bm unittest test_history_policy test_candidate_policy
 ```
 
-The tests apply both proposals to disposable files only and reconstruct each expected build from the older baseline. The checked-in verifier retains the original list. Reject unreviewed changes. This proposal assumes separate consent for the historical addition. If the owner declines that pin, prepare and test an independent single-pin change against the original policy before using the signer. Historical support is useful for rehearsal and does not require historical production tags. See the [candidate approval gates](https://github.com/iandorsey00/lemma/blob/b659840317200d9de28ffd769dde7c391c091795/RELEASE-PLAN.md).
+The tests apply both proposals to disposable files only and reconstruct each expected build from the older baseline. The checked-in verifier retains the original list. Reject unreviewed changes. This proposal assumes separate consent for the historical addition. If the owner declines that pin, prepare and test an independent single-pin change against the original policy before using the signer. Historical support is useful for rehearsal and does not require historical production tags. See the [candidate approval gates](https://github.com/iandorsey00/lemma/blob/123c4857cac8ae6dafd3e69d8da46d415e388543/RELEASE-PLAN.md).
 
 [Supervised offline signing](OFFLINE-SIGNING.md) is a separate proposal pending approval.
