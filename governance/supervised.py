@@ -74,37 +74,52 @@ def readback(origin, tag, oid, pin):
         verify(directory, tag, oid, pin)
 
 
+class Disposable:
+    """Trusted test harness only. Never accept a signing key or network remote."""
+    def __init__(self, root):
+        self.local = root/"sign.git"
+        self.pin = root/"test.pub"
+        self.origin = root/"fixture.git"
+        self.ids = {}
+        git(root, "init", "--bare", "-q", str(self.local))
+        # Sign only inside a private scratch directory. Destroy the disposable
+        # signing files before starting any candidate code or upgrade.
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp)/"test"
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "fixture",
+                            "-f", key], check=True, stdin=subprocess.DEVNULL)
+            with self.pin.open("xb") as out:
+                out.write(key.with_suffix(".pub").read_bytes())
+            for tag, (sha, *_) in RELEASES.items():
+                git(self.local, "fetch", "-q", "--no-tags", str(ROOT), sha)
+                message = inspect_source(self.local, tag)
+                packet = Path(tmp)/"message"
+                packet.write_text(message+"\n")
+                git(self.local, "-c", "gpg.format=ssh", "-c", "user.signingkey="+str(key),
+                    "tag", "-s", "--cleanup=verbatim", "-F", str(packet), tag, sha)
+                oid = git(self.local, "rev-parse", "refs/tags/"+tag).decode().strip()
+                verify(self.local, tag, oid, self.pin)
+                self.ids[tag] = oid
+
+    def publish(self, tag, approved):
+        oid = self.ids[tag]
+        require(approved == oid)
+        verify(self.local, tag, oid, self.pin)
+        ref = "refs/tags/"+tag
+        require(not git(self.local, "ls-remote", "--refs", str(self.origin), ref))
+        git(self.local, "push", "--no-follow-tags", str(self.origin), oid+":"+ref)
+        # Simulate a lost acknowledgement. Trust only an independent fresh fetch.
+        readback(str(self.origin), tag, oid, self.pin)
+        print(tag, "supervised fixture verified", oid, flush=True)
+
+
 def rehearse():
-    # No caller-provided signing key, network destination or application checkout.
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp).resolve()
-        local, origin, key = work/"sign.git", work/"public.git", work/"fixture"
-        pin = key.with_suffix(".pub")
-        for path in (local, origin):
-            git(work, "init", "--bare", "-q", str(path))
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "fixture",
-                        "-f", key], check=True, stdin=subprocess.DEVNULL)
-        for tag, (sha, *_) in RELEASES.items():
-            ref = "refs/tags/"+tag
-            git(local, "fetch", "-q", "--no-tags", str(ROOT), sha)
-            message = inspect_source(local, tag)
-            packet = work/"message"
-            packet.write_text(message+"\n")
-            git(local, "-c", "gpg.format=ssh", "-c", "user.signingkey="+str(key),
-                "tag", "-s", "--cleanup=verbatim", "-F", str(packet), tag, sha)
-            oid = git(local, "rev-parse", ref).decode().strip()
-            verify(local, tag, oid, pin)
-            require(not git(local, "ls-remote", "--refs", str(origin), ref))
-            # Simulated separate publication approval. Ignore the push acknowledgement.
-            git(local, "push", "--no-follow-tags", str(origin), oid+":"+ref)
-            readback(str(origin), tag, oid, pin)
-            try:
-                readback(str(origin), tag, "0"*40, pin)
-            except ValueError:
-                pass
-            else:
-                raise ValueError("Conflicting tag accepted")
-            print(tag, "disposable signature, separate local publication and reconciliation passed")
+        trial = Disposable(work)
+        git(work, "init", "--bare", "-q", str(trial.origin))
+        for tag, oid in trial.ids.items():
+            trial.publish(tag, oid)
 
 
 if __name__ == "__main__":

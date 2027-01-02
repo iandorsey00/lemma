@@ -33,14 +33,15 @@ def assemble(folder):
         "Unsigned review materials only. Verify signed Git tags independently.\n"
     ).encode()
     # The historical source tree stays byte-for-byte intact inside the outer distribution.
-    source = git("archive", "--format=zip", "--prefix=lemma-0.7.3/", BOOT)
     folder.mkdir(mode=0o700)
     for name, data in notices.items():
         (folder/name).write_bytes(data)
-    with zipfile.ZipFile(folder/"bridge-review.zip", "x") as package:
-        for name, data in notices.items():
-            package.writestr(name, data)
-        package.writestr("source.zip", source)
+    for label, version, commit in (("bridge", "0.7.3", BOOT), ("candidate", "0.11.0-rc.1", RC)):
+        source = git("archive", "--format=zip", f"--prefix=lemma-{version}/", commit)
+        with zipfile.ZipFile(folder/f"{label}-review.zip", "x") as package:
+            for name, data in notices.items():
+                package.writestr(name, data)
+            package.writestr("source.zip", source)
 
 
 if __name__ == "__main__":

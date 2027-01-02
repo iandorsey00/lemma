@@ -8,11 +8,13 @@
 - For material used under someone else's grant, satisfy that grant on each affected path or obtain separate permission. If a third-party notice must accompany a copy, a release page or optional download alone is insufficient. A different account or paired browser can be a different recipient. Apply the same check to substantial delivered client code.
 - Anyone relying on [MIT](LICENSE) must include the copyright and permission notice with copies or substantial portions. Carry the whole text including disclaimer. An accompanying file in the same distributed package can do that. Keep applicable upstream notices too. Public visibility is not a blanket license. The limited initial-delivery permission below does not remove downstream obligations.
 
-## Recommended owner decision
+## Only remaining initial-delivery decision
+
+The four historical provenance attestations are confirmed. No repeat attestation is requested.
 
 Confirm that all material in the notice-free paths is directly licensable for that delivery or already satisfies its upstream terms. If confirmed, approve a release statement covering the two exact [pinned commits](RELEASE-GOVERNANCE.md). Make the statement and full notice set publicly available together before opening distribution. Include the full MIT text in the accompanying release documentation. Keep the private evidence separate. This proposed text is **not in effect**.
 
-> For the project material I control in the identified Lemma releases, I authorize initial delivery through the official repository and updater, and the recipient's download, local installation, use, backup and restoration, including where historical packaging omits notice files. For redistribution under MIT, include the accompanying copyright and permission notice with all copies or substantial portions. Third-party terms continue to apply.
+> For the parts of Lemma v0.7.3 and v0.11.0-rc.1 that I control, I allow delivery through the official GitHub repository and updater. People may download, install, use, back up and restore these versions even where older packaging leaves out notice files. Anyone sharing copies or substantial portions under MIT must include the copyright and permission notice. Third-party terms still apply.
 
 If rights are uncertain, pause only the affected channel and seek clarification or permission. A public tag exposes a source snapshot even if the intended installation is private. There is no private audience switch for that tag. No permission here authorizes signing or publication.
 
@@ -47,6 +49,7 @@ From a trusted full clone generate local review material in a new directory. The
 review=$(mktemp -d)
 python3 -B governance/notices.py "$review/notices"
 unzip -l "$review/notices/bridge-review.zip"
+unzip -l "$review/notices/candidate-review.zip"
 shasum -a 256 "$review/notices/LICENSE" "$review/notices/THIRD_PARTY_NOTICES.md"
 ```
 
