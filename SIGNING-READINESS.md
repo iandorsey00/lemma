@@ -1,35 +1,79 @@
-# Phase 8B.3 online authority gates
+# Phase 8B.4 · supervised MacBook signing
 
-Use Option A only. Start from the independently pinned #17 [provisioning guide](PROVISIONING.md), [authorization protocol](AUTHORIZATION.md) and [recovery runbook](RECOVERY.md). The offline proposal is deferred. This review does not provision anything.
+**Preparation only.** The owner signs locally and later makes a separate publication decision. No always-on service, VM, GitHub App or automatic signing. The iPhone installs previously authorized updates. The [disposable drill](OWNER-CHECKLIST.md) exercises the real Git SSH tag format and both receiving verification paths. It accepts no production signing parameter. Commands below describe a future owner-only session after separate approval. Never give a private key, agent socket or publication token to Codex or CI.
 
-## What is implemented
+## Gate zero · custody
 
-- A console-installed ARM64 systemd service runs as lemma-signer on guest loopback port 9341. The unit restricts filesystem writes, core dumps and privileges. The wizard refuses conflicting installed copies. The guest holds separate application and Ed25519 files. A comparison with the configured public pin is only as trustworthy as the independent installed-pin comparison.
-- Read-only preparation fetches public GitHub evidence and bare Git objects. It checks fixed repo ID, same-repository open PR, dev/instances ancestry, exact push jobs, build and check scripts, modules and manifest. Candidate code never runs in the signer. Inspect all file changes separately. The sensitive-path summary is heuristic. The preparation workflow in the kit is distinct from the application workflow. Do not depend on dispatch from main.
-- The private dashboard shows exact commit, base, notes, checks, compare link, proposal digest and expiry. The proposal lasts 900 seconds. A user-verified passkey assertion binds one operation, digest, random challenge and at most 120 seconds. Review expiry calls for a fresh proposal. The authority rechecks before signing and pushing. **Sign and publish** is a single decision. Installation still requires independent authorization.
-- The journal fsyncs and renames state, records decisions and signed object IDs and supports identical-object reconciliation. It is local mutable evidence. Export an encrypted copy and compare independently with GitHub. The service does not generate a GitHub Release page or ship notice attachments.
+The owner reports the original public identity matches both installed pins. Matching does not prove exclusive custody. Privately review creation, access by the Studio application account, file permissions, sharing, shell history, synced folders, backups, agents, past automation and any untrusted code that could have read the key. Preserve independent public fingerprint records and an encrypted offline recovery copy separate from ordinary backups. Do not transfer or unlock the key for this review.
 
-## Blockers and tests on the trusted host
+If compromise cannot reasonably be excluded, suspend publication and installations. Recover trusted hosts and establish a fresh protected Ed25519 identity locally. Compare the new public fingerprint on both machines out of band. Replace desktop and worker pins for every affected account under independent local approval, reconcile recovery copies and old rollback pins, and prove acceptance of the new identity and rejection of the old one in isolation. Never rely on a suspect key to bless its successor. No automatic rotation or removal here. If trusted, the owner must still approve custody, protected local access and retirement of redundant accessible copies. Keep passphrase protection. If the existing user session cannot be trusted, stop.
 
-1. Use a separate trusted operator login and UTM ARM64 Linux guest. No shared mounts, clipboard, agent forwarding, host integration, remote shell or bridge to instance storage. Use NAT and a separate Tailscale identity, private HTTPS Serve only, no Funnel. Verify default-allow grants cannot reach the signer from either application account, even via the host's shared identity. Allow only the owner's intended device and identity. Verify TLS and forwarded login, required outbound GitHub connectivity, DNS, time and renewal. The host administrator can inspect the guest. A compromised administrator or guest defeats this boundary. UTM startup at login does not unlock FileVault. Rehearse cold boot with local assistance available.
-2. Create a private owner-controlled App only after approval, selected repository only. Contents read/write and mandatory metadata, no Actions write, workflows, administration, webhooks or PR permission. Public reads are unauthenticated in the service. Test rate limits and failure behavior from the guest. Use the App client ID for the JWT issuer, installation ID for token creation and numeric App ID for the creation bypass. The adapter requests a new repo-scoped installation token per push. GitHub cannot limit Contents write to one tag. Verify the exact one-ref push, actor rules and read-back in a disposable repository with an independent test App. Do not repoint the production verifier. Production App compatibility remains untested.
-3. Independently compare the deployed worker public key, offline record and configured pin. The current preflight uses ssh-keygen with an empty passphrase and unattended signing reads a file. A passphrase-only, hardware-bound or unavailable private key blocks this implementation. Do not strip protection, auto-copy keys or change trust. Require an independent custody decision and compatibility review first. Store protected offline recovery for signing material separately from guest state and App rotation. The running service can read both keys. A guest compromise requires suspension and incident review, even with a passkey.
-4. Practice without signing credentials. Verify the HTTPS origin using a private bookmark, compare the displayed enrollment code with the trusted VM console, confirm a fresh passkey probe and reject a bridge review. Test a second unauthorized device, timeout and reboot. One credential is pinned. A synchronized passkey can exist on more than one device. Confirm account recovery and rehearse revocation and console re-enrollment. Loss of the authenticator is not permission to bypass verification.
-5. Compare the independent GitHub view to the phone before each decision. The dashboard's schema 1 refers to the release manifest, not proof that user databases remain unchanged. Back up both scopes before the RC. Check manifest hashes below on the independent machine. Proposal digests include timestamps and need not match a separate fresh proposal. The current journal retains a digest rather than a complete independently archived approval packet. Keep reviewed evidence privately.
-6. Test suspension and interrupted publication in isolation. On a disconnect first check the journal and remote object with the pinned key. If identical and inputs remain current, fresh approval can reconcile. If absent verify exact source again before authorizing any retry. If inputs changed, the tag conflicts or the journal was lost, stop and investigate. Never force, retag or blindly retry. A suspension cannot recall a completed push or guarantee cancellation of an in-flight request.
+## 1 · prepare without credentials
 
-| Manifest blob | SHA-256 |
-|---|---|
-| #2 | `613d501b6f55971fb642f3c80a2dbfd2409a67609fb279c65030673d504cbfa9` |
-| #16 | `edfcd9b4dd925f673df1a3f871b76ff208b07c7541610fe20bbd0e28e225dfde` |
+Use the independently reviewed operations checkout on a clean machine. No candidate checkout, filter, submodule, hook, build or test runs on a signer. Do the disposable checks before making any key available. Keep the release key disconnected during review and GitHub authentication. Use the [frozen table](RELEASE-GOVERNANCE.md). For each release select only one tag and repeat the complete procedure.
 
-## Emergency stop
-
-From the phone deny signer access in the tailnet and suspend the GitHub App installation. If credentials may be compromised revoke the App key and inspect repository refs immediately. At the trusted guest console only, after incident authorization, run the existing suspension operation.
-
-```sh
-sudo ./setup-release-authority.sh --suspend --owner-approved
-systemctl is-active lemma-authority.service
+```zsh
+node governance/verify.mjs --live
+git ls-remote --refs https://github.com/iandorsey00/lemma.git 'refs/tags/v*'
 ```
 
-Expect inactive. If uncertain stop the VM. Preserve private audit evidence, compare the public tag history independently, reject suspect updates and rebuild from trusted media before considering restart. Recover the original origin, policy and public pin, rotate affected credentials and rehearse restore before permitting review. The local assistant remains independent.
+Check both commands succeeded. The live review uses gh read access, pinned objects and a disposable verifier copy. It never changes active policy. Compare the exact open PR, dev base, ancestry, Linux and macOS push jobs, diff, manifest digest, bilingual notes, version, channel, build digest and notice delivery to independent evidence. A passing proposed-policy test cannot authorize the RC. Require separate written acceptance of the **current-only** pin and the exact manifest before proceeding. No historical intermediate pin. Stop on changed evidence or existing target. Recheck within 15 minutes and immediately before publication. Keep a private journal with time, identities of inputs, CI runs, approval, tag object ID and outcome. Timestamps change between preparations.
+
+## 2 · owner decision to sign only
+
+Example selection is the bridge. For the RC use exactly the second row's SHA and v0.11.0-rc.1 only after supervised bridge acceptance. Do this in a trusted shell without shared agents, shell tracing, external Git settings or credential helpers. Use absolute paths. The bare repository must be created locally and remain under sole operator control.
+
+```zsh
+umask 077
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1
+unset GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT SSH_AUTH_SOCK
+tag=v0.7.3
+sha=08a682e4c47ed8fd055b5981cba7bf962bd803c6
+session=$(mktemp -d "$HOME/lemma-review.XXXXXXXX")
+repo="$session/review.git"
+git init --bare "$repo"
+git -C "$repo" -c core.hooksPath=/dev/null fetch --no-tags --no-recurse-submodules https://github.com/iandorsey00/lemma.git "$sha"
+git -C "$repo" rev-parse FETCH_HEAD
+python3 -IB governance/supervised.py message "$tag" > "$session/message"
+cat "$session/message"
+```
+
+Stop on any error. Compare fetched SHA and all message lines against the reviewed row. Disconnect networking. Close all development agents, browser automation and restored data. Do not mount a backup during signing. Only after explicit sign-only consent, use the independently approved protected key locally. This step uses Git and OpenSSH alone. Never export or paste the key contents.
+
+```zsh
+read -r "keyfile?Local signing key path: "
+GIT_COMMITTER_NAME=Lemma GIT_COMMITTER_EMAIL=release@example.invalid git -C "$repo" -c core.hooksPath=/dev/null -c gpg.format=ssh -c user.signingkey="$keyfile" tag -s --cleanup=verbatim -F "$session/message" "$tag" "$sha"
+unset keyfile
+```
+
+Lock and disconnect the key **before** running verification tools or going online. Preserve this exact local object through any interruption. Never overwrite a local tag. Use an independently trusted public pin.
+
+```zsh
+read -r "pin?Absolute path to trusted public pin: "
+oid=$(git -C "$repo" rev-parse "refs/tags/$tag")
+echo "$oid"
+python3 -IB governance/supervised.py check-local "$repo" "$tag" "$oid" "$pin"
+```
+
+Record the ID before proceeding. A failed check ends the session. The verifier checks the exact message and the deployed signature parser, including the Git SSH namespace. No release is pushed by these commands.
+
+## 3 · separate owner decision to publish
+
+Recheck current CI and open PRs, exact message, custody status, local verification, repository rules and tag absence. Confirm the owner explicitly authorizes that object ID and destination. Use a short-lived owner credential through a trusted interactive prompt. Never include credentials in a URL or arguments. Only then push one immutable object without force, wildcard, automatic tag following or branch updates.
+
+```zsh
+git -C "$repo" -c core.hooksPath=/dev/null push --no-follow-tags https://github.com/iandorsey00/lemma.git "$oid:refs/tags/$tag"
+```
+
+## 4 · independent Studio verification
+
+Use a fresh trusted kit, the independently conveyed object ID and Studio's own verified **public** pin. The readback fetches only the named tag into a fresh bare repository. It never trusts a pin from the tag.
+
+```zsh
+read -r "tag?Approved tag: "
+read -r "oid?Recorded tag object ID: "
+read -r "pin?Absolute trusted public pin path: "
+python3 -IB governance/supervised.py readback "$tag" "$oid" "$pin"
+```
+
+If a push disconnects, inspect the exact remote ref first. A successful readback closes the journal without another push. A confirmed absent ref requires renewed approval of the same preserved object after fresh checks. If unreachable, wait. If different, invalid or local evidence is missing, freeze releases, revoke publication access and investigate. Never force, delete, recreate or silently re-sign. Revoke temporary GitHub access after use. Signed tags do not create notice attachments. Apply the separate distribution procedure.

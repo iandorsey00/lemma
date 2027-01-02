@@ -58,6 +58,10 @@ try {
         git('update-ref','refs/review/base',base);
       });
       assert.equal(proposal.tag,version);
+      console.log(JSON.stringify({repository:proposal.repository, pr, base, sha, channel:proposal.channel,
+        tag:version, manifest:proposal.manifest, manifestDigest:proposal.manifestDigest,
+        build:active.hash(active.git(dir,['cat-file','blob',sha+':scripts/build-mac.zsh'])),
+        ci:proposal.ci, expires:proposal.expires, proposalDigest:active.fingerprint(proposal)}, null, 2));
       console.log(version,'open PR and exact push jobs verified',proposal.ci.map(c=>c.job));
     }
   }

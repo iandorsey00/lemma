@@ -1,8 +1,8 @@
-> Operations review only. Start with [deployment](DEPLOYMENT.md), [signing](AUTHORIZATION.md), [the rehearsal](REHEARSAL.md) and [distribution terms](THIRD_PARTY_NOTICES.md). The application notes below are historical. Do not package this checkout as the RC.
+> Household operations draft. Start with the [two-Mac drill](OWNER-CHECKLIST.md), [encrypted backup](HOUSEHOLD-BACKUP.md) and [release gates](RELEASE-GOVERNANCE.md). The VM, online authority and application guidance below is historical. Do not provision services or package this checkout as the application.
 
 # Lemma
 
-For an isolated signing guest, travel checks and disaster recovery start with [deployment](DEPLOYMENT.md).
+The current signing plan uses [supervised local signing](SIGNING-READINESS.md).
 
 A friendly assistant with read-only access to local documents on macOS. Ask a question, then use the numbered passage references to check the answer. The controller supplies the references. The model can still misunderstand the evidence.
 

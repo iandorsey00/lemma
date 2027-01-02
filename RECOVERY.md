@@ -1,3 +1,5 @@
+> For household recovery use [independent encrypted restore](HOUSEHOLD-BACKUP.md) and [publication reconciliation](SIGNING-READINESS.md). VM and GitHub App steps below apply only to the deferred service. In a household emergency stop signing, disconnect the key, revoke publication credentials, isolate affected workers and revoke lost browsers locally.
+
 # Emergency card • save offline
 
 **Stop new approvals and installations.** Do not retry an uncertain publish or install. Verify the account, exact version and last event from another trusted device. Preserve records. Local chat remains independent of the signer.

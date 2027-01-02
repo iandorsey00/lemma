@@ -34,7 +34,7 @@ def require(condition):
         raise ValueError("Unsafe or inconsistent snapshot")
 
 
-def paths(root, scope):
+def paths(root, scope, legacy_slot=None):
     if scope == "signer":
         items = [SIGNER / p for p in sorted(PUBLIC)]
         require((root/SIGNER/"authority.json").is_file())
@@ -49,6 +49,10 @@ def paths(root, scope):
             if slot:
                 require(re.fullmatch("previous-[a-z0-9_]+", slot))
                 trees.append(REMOTE/slot/"app")
+        if legacy_slot:
+            require(re.fullmatch("previous-[a-z0-9_]+", legacy_slot))
+            require(not previous.exists() or not json.loads(previous.read_bytes()).get("previous"))
+            trees.append(REMOTE/legacy_slot/"app")
         for tree in trees:
             base = root/tree
             require(base.resolve() == base)
@@ -196,7 +200,7 @@ def snapshot(operation, scope, source, destination):
         stage.rename(out)
 
 
-def write_copy(operation, scope, root, out):
+def write_copy(operation, scope, root, out, *, include=None, legacy_slot=None):
     # Restores always land in a fresh, inactive staging directory.
     expected = None
     if operation == "restore":
@@ -207,7 +211,9 @@ def write_copy(operation, scope, root, out):
         require(index.is_file() and not index.is_symlink())
         expected = json.loads(index.read_bytes())
     inventory = {"format": 1, "scope": scope, "files": {}}
-    items = list(paths(root, scope))
+    items = list(paths(root, scope, legacy_slot))
+    if include is not None:
+        items = [item for item in items if include(item)]
     out.mkdir(mode=0o700)
     if scope == "account" and (expected is None or expected.get("format") == 2):
         inventory.update(format=2, history={})
