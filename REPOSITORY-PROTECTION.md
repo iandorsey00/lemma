@@ -1,10 +1,37 @@
-# Repository protection proposal
+# Repository protection · owner preview
+
+[Four disabled templates](governance/disabled-preview.json) · [GET-only inventory and generator](governance/protection.py)
+
+**No rules have been applied.** The preview uses a sample publisher ID. Never activate a sample actor. Select the installed App by identity and verify its numeric ID independently. Do not give a development agent owner credentials.
+
+| Attempt after all four rules are active | Expected outcome |
+|---|---|
+| Contributor opens a PR from a feature branch | Allowed. CI runs subject to fork approval. |
+| Sole admin merges a current PR with resolved threads and both required checks | Allowed via merge commit. No second approver needed. |
+| Bot merges, owner pushes directly, or anyone bypasses CI, force-pushes or deletes a covered branch | Denied. Settings changes remain a privileged recovery action. |
+| Owner, Codex or Actions creates a version tag | Denied. Only the dedicated publisher can create it. |
+| Publisher creates a new stable or RC tag | Allowed by GitHub. The independent signing service must still verify the proposal and owner approval. |
+| Anyone including the publisher replaces or deletes a matching tag | Denied. Recovery uses a new version. |
+
+These are expected outcomes to test. A PR-only bypass on the update rule never grants a bypass on branch integrity. Likewise the App creation bypass never grants an exception on immutable versions.
 
 ## Read-only evidence
 
-At review, the public personal repository ID was 1519017318. Default branch main, merge commits enabled, automatic branch deletion off. Of 19 branches returned before this review branch, none reported protected. The visible rulesets list including parents was empty. Effective rules for main and dev/instances were empty. The tags endpoint returned no tags. Administration endpoints for classic branch protection, Actions policy, token defaults and fork approval returned 403. These values remain **unknown**. Repository role flags do not prove integration access. Verify all Settings tabs as owner, including any hidden disabled rules, collaborators, installed apps, deploy keys, runners, secrets and environments. Never share those exports.
+At review, the public personal repository ID was 1519017318. Default branch main, merge commits enabled, automatic branch deletion off. All 20 branches including this review branch reported unprotected at the follow-up inspection. The visible rulesets list including parents was empty. Effective rules for main and dev/instances were empty. The tags endpoint returned no tags. Administration endpoints for classic branch protection, Actions policy, token defaults and fork approval returned 403. These values remain **unknown**. Repository role flags do not prove integration access. Verify all Settings tabs as owner, including any hidden disabled rules, collaborators, installed apps, deploy keys, runners, secrets and environments. Never share those exports.
 
 Use GitHub branch and tag rulesets. They layer, can be disabled individually and cover tag creation. Only one classic branch protection rule applies at a time and it cannot replace the tag design. Public GitHub Free supports repository branch and tag rulesets. No paid environment, enterprise evaluation mode, organization workflow rule or push ruleset is assumed. Re-evaluate coverage before changing visibility or ownership.
+
+## Permissions and cost
+
+| Actor | Minimum access for this plan | Boundary |
+|---|---|---|
+| Public reviewer | Public contents, PRs and Actions checks read. Use Metadata read for branch and ruleset listings. | Read classic protection and Actions settings with Administration read or inspect privately as owner. No write token for review. |
+| Owner | Personal repository admin for Settings and recovery. Ruleset and Actions administration APIs require Administration write. Regular merge requires contents write plus the PR-only role exception. | Keep two-factor recovery and a second trusted session. No permanent exception to CI or immutable tags. Verify no other principal shares the exception. |
+| Codex or contributor | Prefer fork contents write and upstream PR submission. For an installed same-repo integration use selected repository Contents write and Pull requests write only when branch submission requires them. Checks and Actions read for review as needed. | No administration, workflow write, secrets, publisher identity or bypass. Contents write is broader than a branch. Prefer fork or local patches if the integration acts as owner. Use same-repository reviewed release heads for signing. |
+| GitHub Actions | Test and journey use contents read. The kit's unsigned preparation additionally uses actions read and pull-requests read. | No write, OIDC issuance, secrets, administration or bypass. The checks originate from GitHub Actions App 15368. |
+| Publisher | Dedicated installed GitHub App, only this repository, mandatory Metadata read and Contents read/write. The service requests a repository-limited installation token with contents write. | Creation exception only. No workflow write, administration, bypass on branch or immutability rules, App key in Actions, or broad personal token. |
+
+No plan upgrade is required for these branch and tag rulesets in this public personal repository. GitHub Free does not provide every private-repository feature. Recheck before migration. No paid evaluation mode is required. A disposable trial verifies server behavior that schema validation cannot prove. [GitHub App permission reference](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps)
 
 ## Local preview only
 
@@ -22,7 +49,7 @@ python3 -B governance/protection.py --preview 123456
 
 ## Exact desired state
 
-Branch targets are main, dev/instances, operations, release/*, release/**/* , integration/*, integration/**/* and the four named heads feature/release-bootstrap, fix/rc1-acceptance, fix/rc1-recovery and review/release-governance. The generator supplies full refs. Reserve these prefixes. A single star excludes slashes. Validate matches for nested names. Neither outside feature branches nor new branch creation are a trusted release source by name alone. Create release branches only from reviewed commits by owner procedure. Keep write access owner-only apart from audited integrations. If other writers become necessary, add and test a separate owner-only creation gate first.
+Branch targets are `main`, `dev/instances`, `operations`, `release/*`, `release/**/*`, `integration/*`, `integration/**/*` and the four named heads `feature/release-bootstrap`, `fix/rc1-acceptance`, `fix/rc1-recovery` and `review/release-governance`. Both tag rules target `refs/tags/v*` with no exclusions, including non-version names beginning with v but excluding slash-separated names. The updater accepts only flat version names. The generator supplies full refs. Reserve these prefixes. A single star excludes slashes. Validate matches for nested names. Neither outside feature branches nor new branch creation are a trusted release source by name alone. Create release branches only from reviewed commits by owner procedure. Keep write access owner-only apart from audited integrations. If other writers become necessary, add and test a separate owner-only creation gate first.
 
 | Ruleset | Rules | Bypass |
 |---|---|---|
@@ -31,11 +58,11 @@ Branch targets are main, dev/instances, operations, release/*, release/**/* , in
 | Lemma immutable versions | Restrict updates and deletions of `refs/tags/v*`, covering stable, RC and dev | Empty, including signer |
 | Lemma publisher only | Restrict creation on exactly the same tags | Dedicated installed GitHub App only, always, on this creation rule alone |
 
-No human self-approval fiction. Owner reviews the entire diff before using Merge. Restricting updates separately keeps CI and PR requirements applicable to the owner. Validate those semantics in a disposable personal repository first. If the actor, role or PR-only mode cannot be selected or does not work, stop. Do not substitute all admins for the publisher. The publisher can still create arbitrary matching tags on credential compromise. Rulesets cannot enforce release semantics, SSH trust, or WebAuthn. Contents write also reaches unprotected refs. Never trust a tag based on name alone.
+The owner reviews the entire diff before using Merge. Restricting updates separately keeps CI and PR requirements applicable to the owner. Validate those semantics in a disposable personal repository first. If the actor, role or PR-only mode cannot be selected or does not work, stop. Do not substitute all admins for the publisher. The publisher can still create arbitrary matching tags on credential compromise. Rulesets cannot enforce release semantics, SSH trust, or WebAuthn. Contents write also reaches unprotected refs. Never trust a tag based on name alone.
 
 ## Workflow and owner control
 
-Under Settings → Actions → General choose GitHub-authored actions only where available (allow exactly actions/checkout, actions/setup-python and actions/setup-node as needed). Keep read-only default token, disable Actions creating or approving PRs, require approval for all outside contributors and use disposable GitHub-hosted runners. No production secrets or publishing credentials in Actions, including same-repo branches. Defaults alone cannot constrain a malicious workflow requesting broader permissions. Avoid write-enabled automated sessions and user tokens impersonating the owner. Use branch-scoped work or forks and review patches manually. GitHub cannot distinguish a delegated owner session from its human. Revoke broad unattended access before relying on the gate.
+Under Settings → Actions → General restrict allowed actions to the reviewed dependencies where possible. The current kit requires `actions/checkout@v4`, `actions/setup-python@v5` and `actions/setup-node@v4`. A blanket GitHub-authored actions option covers more than those three. Review any broader access explicitly. Keep read-only default token, disable Actions creating or approving PRs, require approval for all outside contributors and use disposable GitHub-hosted runners. No production secrets or publishing credentials in Actions, including same-repo branches. Defaults alone cannot constrain a malicious workflow requesting broader permissions. Avoid write-enabled automated sessions and user tokens impersonating the owner. Use branch-scoped work or forks and review patches manually. GitHub cannot distinguish a delegated owner session from its human. Revoke broad unattended access before relying on the gate.
 
 Inspect .github/workflows, scripts/check.sh, scripts/build-mac.zsh, scripts/test-mac.zsh, release-manifest.txt, web_modules.txt, updater, authority, policy, governance, deployment and wizard diffs separately. Inspect dependencies and candidate tests too. Require both journey matrix jobs as a manual operations gate. They do not exist in application checks. Both required test names were observed on #16. Confirm recent successful producers in Settings before enabling. The signer independently requires the exact push SHA, job labels and check step. Status names alone can be reused. Existing action refs are mutable major versions. Plan SHA pinning in a future independently reviewed CI policy update. Do not enable an incompatible SHA-only switch now. Main lacks the preparation workflow. Do not assume workflow_dispatch is available. Use the independent VM review.
 
