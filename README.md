@@ -1,4 +1,4 @@
-> Household operations draft. Start with the [two-Mac drill](OWNER-CHECKLIST.md), [encrypted backup](HOUSEHOLD-BACKUP.md) and [release gates](RELEASE-GOVERNANCE.md). The VM, online authority and application guidance below is historical. Do not provision services or package this checkout as the application.
+> Supervised release draft. Start with the [owner checklist and two-Mac handoffs](OWNER-CHECKLIST.md), [encrypted backup](HOUSEHOLD-BACKUP.md) and [release gates](RELEASE-GOVERNANCE.md). The VM, online authority and application guidance below is historical. Do not provision services or package this checkout as the application.
 
 # Lemma
 

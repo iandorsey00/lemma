@@ -21,19 +21,24 @@ Check both commands succeeded. The live review uses gh read access, pinned objec
 
 ## 2 · owner decision to sign only
 
-Example selection is the bridge. For the RC use exactly the second row's SHA and v0.11.0-rc.1 only after supervised bridge acceptance. Do this in a trusted shell without shared agents, shell tracing, external Git settings or credential helpers. Use absolute paths. The bare repository must be created locally and remain under sole operator control.
+Example selection is the bridge. For the RC use exactly the #16 row's SHA and v0.11.0-rc.1 only after supervised bridge acceptance. Do this in a trusted shell without shared agents, shell tracing, external Git settings or credential helpers. Use absolute paths and a fresh dedicated zsh session for each tag. The bare repository must be created locally and remain under sole operator control.
 
 ```zsh
+set -eu -o pipefail
 umask 077
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1
 unset GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT SSH_AUTH_SOCK
 tag=v0.7.3
 sha=08a682e4c47ed8fd055b5981cba7bf962bd803c6
+case "${tag}/${sha}" in
+  v0.7.3/08a682e4c47ed8fd055b5981cba7bf962bd803c6|v0.11.0-rc.1/b659840317200d9de28ffd769dde7c391c091795) ;;
+  *) echo "Unexpected release" >&2; exit 1 ;;
+esac
 session=$(mktemp -d "$HOME/lemma-review.XXXXXXXX")
 repo="$session/review.git"
 git init --bare "$repo"
 git -C "$repo" -c core.hooksPath=/dev/null fetch --no-tags --no-recurse-submodules https://github.com/iandorsey00/lemma.git "$sha"
-git -C "$repo" rev-parse FETCH_HEAD
+[[ "$(git -C "$repo" rev-parse FETCH_HEAD)" == "$sha" ]] || exit 1
 python3 -IB governance/supervised.py message "$tag" > "$session/message"
 cat "$session/message"
 ```
@@ -42,6 +47,7 @@ Stop on any error. Compare fetched SHA and all message lines against the reviewe
 
 ```zsh
 read -r "keyfile?Local signing key path: "
+[[ -s "$session/message" && "$keyfile" == /* && -f "$keyfile" ]] || exit 1
 GIT_COMMITTER_NAME=Lemma GIT_COMMITTER_EMAIL=release@example.invalid git -C "$repo" -c core.hooksPath=/dev/null -c gpg.format=ssh -c user.signingkey="$keyfile" tag -s --cleanup=verbatim -F "$session/message" "$tag" "$sha"
 unset keyfile
 ```
@@ -62,7 +68,10 @@ Record the ID before proceeding. A failed check ends the session. The verifier c
 Recheck current CI and open PRs, exact message, custody status, local verification, repository rules and tag absence. Confirm the owner explicitly authorizes that object ID and destination. Use a short-lived owner credential through a trusted interactive prompt. Never include credentials in a URL or arguments. Only then push one immutable object without force, wildcard, automatic tag following or branch updates.
 
 ```zsh
-git -C "$repo" -c core.hooksPath=/dev/null push --no-follow-tags https://github.com/iandorsey00/lemma.git "$oid:refs/tags/$tag"
+python3 -IB governance/supervised.py check-local "$repo" "$tag" "$oid" "$pin" &&
+remote=$(git ls-remote --refs https://github.com/iandorsey00/lemma.git "refs/tags/$tag") &&
+[[ -z "$remote" ]] &&
+git -C "$repo" -c core.hooksPath=/dev/null push --no-follow-tags https://github.com/iandorsey00/lemma.git "${oid}:refs/tags/${tag}"
 ```
 
 ## 4 · independent Studio verification

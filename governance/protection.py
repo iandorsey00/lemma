@@ -10,10 +10,10 @@ TAGS = ["refs/tags/v*"]
 
 
 def preview():
-    def template(name, target, rules, bypass=None):
+    def template(name, target, rules, bypass=None, *, all_branches=False):
         return dict(name="Lemma " + name, target=target, enforcement="disabled",
                     conditions={"ref_name": {"include": BRANCHES if target == "branch" else TAGS,
-                                             "exclude": SCRATCH if target == "branch" else []}},
+                                             "exclude": SCRATCH if target == "branch" and not all_branches else []}},
                     rules=rules, bypass_actors=[bypass] if bypass else [])
 
     review = dict(required_approving_review_count=0, require_code_owner_review=False,
@@ -23,8 +23,9 @@ def preview():
                   required_status_checks=[dict(context=f"test ({os}-latest)", integration_id=15368)
                                           for os in ("ubuntu", "macos")])
     return [
+        template("all branch history", "branch", [
+            dict(type="deletion"), dict(type="non_fast_forward")], all_branches=True),
         template("branch integrity", "branch", [
-            dict(type="deletion"), dict(type="non_fast_forward"),
             dict(type="pull_request", parameters=review),
             dict(type="required_status_checks", parameters=checks)]),
         template("owner changes", "branch", [dict(type="creation"), dict(type="update")],
@@ -45,13 +46,40 @@ def read(path):
     return json.loads(result.stdout)
 
 
+def coverage():
+    """Account for every returned ref. Keep live flags separate from proposed scope."""
+    seen = set()
+    protected = scratch = 0
+    page = 1
+    while True:
+        entries = read(f"/branches?per_page=100&page={page}")
+        if not isinstance(entries, list):
+            raise SystemExit("Branch enumeration incomplete")
+        for branch in entries:
+            name = branch["name"]
+            if name in seen or type(branch.get("protected")) is not bool:
+                raise SystemExit("Unstable or incomplete branch inventory")
+            seen.add(name)
+            protected += branch["protected"]
+            scratch += name.startswith(("work/", "codex/"))
+        if len(entries) < 100:
+            break
+        page += 1
+    if not {"main", "dev/instances"} <= seen:
+        raise SystemExit("Missing expected branches")
+    print("Enumerated", len(seen), "live protected flags", protected,
+          "proposed history guard", len(seen), "proposed PR gate", len(seen)-scratch)
+    return protected
+
+
 def inventory():
     info = read("")
     if not info or info["id"] != 1519017318 or info["visibility"] != "public":
         raise SystemExit("Unexpected repository or access. Stop.")
     print("Default branch", info["default_branch"], "merge commits", info["allow_merge_commit"])
     changed = info["default_branch"] != "main" or not info["allow_merge_commit"]
-    for path in ("/rulesets?includes_parents=true&per_page=100", "/branches?per_page=100",
+    changed |= bool(coverage())
+    for path in ("/rulesets?includes_parents=true&per_page=100",
                  "/rules/branches/main", "/rules/branches/dev%2Finstances",
                  "/actions/permissions", "/actions/permissions/workflow",
                  "/actions/permissions/fork-pr-contributor-approval"):
@@ -64,9 +92,7 @@ def inventory():
         else:
             if len(data) >= 100:
                 raise SystemExit("Incomplete inventory. Paginate manually before proceeding.")
-            if path.startswith("/branches?"):
-                data = [b["name"] for b in data if b["protected"]]
-            elif path.startswith("/rulesets"):
+            if path.startswith("/rulesets"):
                 data = [(r["id"], r["name"], r["enforcement"]) for r in data]
             else:
                 data = [r["type"] for r in data]

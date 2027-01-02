@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import remote_service
 from test_candidate_policy import stage_candidate_policy
+from governance.supervised import Disposable
 from deployment.snapshot import snapshot, REMOTE
 import test_release_management as fixtures
 from scripts.fixtures import web_release_071 as legacy
@@ -69,12 +70,16 @@ class Journey(fixtures.Account):
         self.assertIn(definitions, git("show", HISTORY+":history.py"))
         self.assertIn(definitions+reader[reader.index("def fold("):reader.index("def private(")]+functions,
                       git("show", CANDIDATE+":history.py"))
-        # Only a disposable authority copy may use the proposed build policy.
-        stage_candidate_policy(root)
-        shutil.copyfile(ROOT/"authority/signing.mjs", root/"authority/signing.mjs")
-        (root/"deployment").mkdir()
-        publisher = root/"deployment/publish-fixture.mjs"
-        shutil.copyfile(ROOT/"deployment/publish-fixture.mjs", publisher)
+        if self.direct:
+            # The direct household path never loads the historical policy patches.
+            trial = Disposable(root)
+        else:
+            # Only a disposable authority copy may use the proposed build policy.
+            stage_candidate_policy(root)
+            shutil.copyfile(ROOT/"authority/signing.mjs", root/"authority/signing.mjs")
+            (root/"deployment").mkdir()
+            publisher = root/"deployment/publish-fixture.mjs"
+            shutil.copyfile(ROOT/"deployment/publish-fixture.mjs", publisher)
         # Create the stable promotion in the isolated repository's temporary index.
         def promotion(candidate, version):
             git("read-tree", candidate)
@@ -106,12 +111,17 @@ class Journey(fixtures.Account):
             print("Test-only fixture", original, "→", result, flush=True)
             return result
 
-        history, models, memory = map(synchronized_fixture, (HISTORY, MODELS, MEMORY))
-        stable = promotion(RC, "v0.8.0")
-        stable_models = promotion(models, "v0.9.1")
-        stable_history = promotion(history, "v0.9.0")
-        subprocess.run(["/usr/bin/ssh-keygen", "-qt", "ed25519", "-N", "", "-f", "test"],
-                       cwd=root, check=True, env=env)
+        if self.direct:
+            releases = [("v0.7.3", BOOT)]
+        else:
+            history, models, memory = map(synchronized_fixture, (HISTORY, MODELS, MEMORY))
+            stable = promotion(RC, "v0.8.0")
+            stable_models = promotion(models, "v0.9.1")
+            stable_history = promotion(history, "v0.9.0")
+            subprocess.run(["/usr/bin/ssh-keygen", "-qt", "ed25519", "-N", "", "-f", "test"],
+                           cwd=root, check=True, env=env)
+            releases = [("v0.7.3", BOOT), ("v0.8.0-rc.1", RC), ("v0.8.0", stable),
+                        ("v0.9.0-rc.1", history)]
         pin = (root/"test.pub").read_bytes()
         real_pin = subprocess.check_output([ROOT/"setup-release-authority.sh", "--check-pin",
                                            root/"test.pub"], cwd=root, env=env)
@@ -193,11 +203,8 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
                  env=dict(env, HOME=str(home)), check=True)
 
         ids = {}
-        for tag, sha in [("v0.7.3", BOOT), ("v0.8.0-rc.1", RC), ("v0.8.0", stable),
-                         ("v0.9.0-rc.1", history)]:
-            if self.direct and sha != BOOT:
-                break
-            if sha == history:
+        for tag, sha in releases:
+            if not self.direct and sha == history:
                 self.assertFalse((self.app/"history.py").exists())
                 git("checkout", "--quiet", "--detach", HISTORY, cwd=checkout)
                 for scope, token in (("personal", "a"*32), ("work", "b"*32)):
@@ -205,8 +212,11 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
                     history_call(checkout, scope, op="rename", id=ids[scope], rev=1, title="Sample "+scope)
                 self.assertNotEqual(ids["personal"], ids["work"])
                 print("New desktop store with pre-history worker verified", flush=True)
-            real(["node", publisher if sha == history else ROOT/"deployment/publish-fixture.mjs", BASE, sha, tag],
-                 cwd=root, env=env, check=True)
+            if self.direct:
+                trial.publish(tag, trial.ids[tag])
+            else:
+                real(["node", publisher if sha == history else ROOT/"deployment/publish-fixture.mjs", BASE, sha, tag],
+                     cwd=root, env=env, check=True)
             self.assertFalse(web.JOB.exists())
             if sha == BOOT:
                 offer = legacy.Offer()
@@ -239,9 +249,29 @@ print(json.dumps(Store(Path(sys.argv[2]), sys.argv[3]).request(json.load(sys.std
 
         self.assertEqual(self.send("/software")["desktop"], "0.7.2")
         if self.direct:
-            real(["node", publisher, BASE, CANDIDATE, TARGET], cwd=root, env=env, check=True)
+            trial.publish(TARGET, trial.ids[TARGET])
             ready = confirmed_install(CANDIDATE, TARGET, recovery)
             check_candidate()
+            if sys.platform == "darwin":
+                # Stage the desktop from the verified RC, never the operations tree.
+                git("checkout", "--quiet", "--detach", CANDIDATE, cwd=checkout)
+                out = root/"native"
+                home = root/"native-home"
+                home.mkdir()
+                stage = dict(env, HOME=str(home), LOCAL_INTELLIGENCE_BUILD_DIR=str(out),
+                             LEMMA_RELEASE_KEY=str(root/"test.pub"))
+                real(["/bin/zsh", "scripts/build-mac.zsh"], cwd=checkout, env=stage, check=True)
+                bundle = out/"Lemma.app/Contents"
+                import plistlib
+                info = plistlib.loads((bundle/"Info.plist").read_bytes())
+                self.assertEqual(info["CFBundleShortVersionString"], "0.11.0")
+                self.assertEqual(info["CFBundleVersion"], "15")
+                resources = bundle/"Resources"
+                self.assertEqual((resources/"release.pub").read_bytes(), (root/"test.pub").read_bytes())
+                for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+                    self.assertEqual((resources/name).read_bytes(), (checkout/name).read_bytes())
+                interpreter = (resources/"python-path").read_text().strip()
+                real([interpreter, "-IB", ROOT/"governance/runtime_check.py"], env=stage, check=True)
             # Exercise the installed candidate's Offer instead of the kit's
             # historical controller. The old supervisor lacks the final guard.
             path = self.data/"Recovery/web_release.py"
@@ -392,5 +422,5 @@ remote_service.refresh_recovery()"""
 if __name__ == "__main__":
     direct = Journey()
     direct.direct = True
-    result = unittest.TextTestRunner().run(unittest.TestSuite([direct, Journey()]))
+    result = unittest.TextTestRunner().run(unittest.TestSuite([direct] if "--direct" in sys.argv else [direct, Journey()]))
     sys.exit(not result.wasSuccessful())
