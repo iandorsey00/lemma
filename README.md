@@ -1,21 +1,31 @@
 # Lemma
 
-A friendly assistant with read-only access to local documents on macOS. Ask a question, then use the numbered passage references to check the answer. The controller supplies the references. The model can still misunderstand the evidence.
+[![MIT license](docs/license.svg)](LICENSE)
+
+Lemma is a local-first personal assistant for macOS. It runs local Ollama inference, searches approved documents with passage references and lets you review what to remember. Each macOS account has independent configuration, conversations, permissions and storage. A paired iPhone or laptop browser can continue authorized Personal conversations privately through Tailscale Serve. Work stays on the Mac. No cloud synchronization, analytics or hosted model is required.
+
+**0.11.0-rc.1 is a draft.** Start with the local app below. Use macOS 14+, Xcode, Python 3.10+ and installed local models that fit available unified memory. Larger models and long contexts need considerable headroom. See [models and evaluation](MODELS.md), [reviewable memory](MEMORY.md), [phone and desktop previews](MOBILE.md), [independent device grants](MULTI-DEVICE.md) and a [fictional settings example](examples/instance.json). Keep your own artwork, settings and data outside the checkout. Quality and Explicit remain the defaults. Check generated answers and translations against primary sources, especially for sensitive instructions.
+
+Existing installations should start with [deployment](DEPLOYMENT.md), [recovery](RECOVERY.md) and [verification](RELEASE-CHECKLIST.md). See the [release plan](RELEASE-PLAN.md), [integration matrix](PR-INTEGRATION.md), [changes](CHANGELOG.md), [roadmap](ROADMAP.md), [security](SECURITY.md) and [contribution guide](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE) covers owner-controlled generic software, plugin infrastructure, examples and documentation. Models and third-party assets retain their own terms. Private configurations and artwork stay separate. No trademark rights or endorsement are granted. See [distribution notices](THIRD_PARTY_NOTICES.md), About on Mac, the pairing screen or Settings in the paired web app. The historical maintenance bridge predates these notices. Review its distribution rights separately.
 
 ## Native Mac app
 
 Run `zsh scripts/build-mac.zsh` from a local checkout with Xcode, Python 3.10+ and local Ollama installed. Run `zsh scripts/test-mac.zsh --live` to exercise the bundled controller with temporary memory files and a sample document. Launch `.build/Lemma.app` or install it in your user Applications folder. On synced drives use a local LOCAL_INTELLIGENCE_BUILD_DIR outside the sync folder for signing. The binary targets macOS 14+ on the build machine's architecture. It is ad hoc signed for local use. No Apple developer account or server is required.
 
-The SwiftUI application bundles the Python controller source and personality. It starts the exact local Python interpreter recorded when built, in isolated mode, over private pipes. Rebuild after changing the Python installation or bundled source. Ollama must be running locally. Qwen 3.5 27B is the default conversation model in the app and CLI. Select the 9B profile from the toolbar or use `chat --model qwen3.5:9b` for a faster response. Noninteractive CLI ask and query keep their previous 9B default.
+The SwiftUI application bundles the Python controller source and personality. It starts the exact local Python interpreter recorded when built, in isolated mode, over private pipes. Rebuild after changing the Python installation or bundled source. Ollama must be running locally. Quality defaults to Qwen 3.5 27B in the app. Use the toolbar to choose Fast (initially 9B) or Automatic. In the CLI the default remains 27B with `chat --model qwen3.5:9b` for the smaller model. Noninteractive CLI ask and query keep their previous 9B default.
 
 - Return sends. Shift-Return adds a line. Escape stops generation and resets the model's recent context. Command-N starts a fresh chat.
 - Command-O selects a trusted folder and enters Documents mode. Use the composer control to switch back to Chat. Click Sources below an answer to inspect the supplied excerpts. Subfolders are off by default. Use a dedicated folder or the CLI for name exclusions.
-- Command-Shift-M opens the memory editor. Switching Personal or Work clears the conversation and disconnects the folder. Lemma keeps no transcript on disk. Only the two most recent exchanges per mode are supplied with follow-up requests. Selecting or disconnecting a folder restarts the controller.
+- Command-Shift-M opens the memory editor. Switching Personal or Work clears temporary chat and disconnects the folder. Temporary chat keeps up to two recent exchanges per mode in memory. Selecting or disconnecting a folder restarts the controller.
 - Use the Memory editor for saved facts. The slash commands described below apply to the terminal.
 
 ## Per-account settings
 
-Each person needs their own macOS account. Personal and Work are contexts within an account. No user switch, remote login or network service is included. The generic default is Assistant with a friendly tone. To try another name in Personal, run this once from Terminal. An existing file is left untouched.
+Each person needs their own macOS account. Personal and Work are contexts within an account. The optional trusted browser service runs separately under the signed-in account. The generic default is Assistant with a friendly tone. To try another name in Personal, run this once from Terminal. An existing file is left untouched.
 
 ```zsh
 (
@@ -27,7 +37,7 @@ Each person needs their own macOS account. Personal and Work are contexts within
 )
 ```
 
-Use settings/work.json for Work. Each file accepts only name (1–32 characters starting with a letter) and personality (friendly, concise or analytical). The limit is 1,024 UTF-8 bytes. Use a display name, never sensitive information. Both chat and document prompts receive the selected assistant identity. Restart CLI chat or start a new native conversation after changes. The app remains branded Lemma. Its reply label updates when the controller sends text or a completed reply.
+Use settings/work.json for Work. Each file supports name (1–32 characters starting with a letter), personality (friendly, concise or analytical), language (auto, en or zh-Hans) and showMark (boolean). The limit is 1,024 UTF-8 bytes. Use a display name, never sensitive information. Both chat and document prompts receive the selected assistant identity. Restart CLI chat or start a new native conversation after changes. The app remains branded Lemma. Its reply label updates when the controller sends text or a completed reply.
 
 Keep ~/.config owned by the account and unwritable by others. Use mode 700 for local-intelligence and settings and 600 for JSON files and user-profile.md. Symlinked configuration directories and linked files are unsupported. When upgrading, copy any previous private configuration into this directory before first use. No data is copied between accounts or computers. The app uses the bundle identifier `local.intelligence.desktop`.
 
@@ -43,6 +53,26 @@ python3 -B local_intelligence.py . search "permissions"
 python3 -B local_intelligence.py . query "How does semantic search work?"
 python3 -B local_intelligence.py . chat --semantic
 ```
+
+## Memory review · Phase 8A draft
+
+[Review original wording and control memory](MEMORY.md) in Personal or Work. Upgrade both clients and verify a backup before opting in. Suggestions use saved source-free user turns only. Approval retains a separate copy. Temporary chat creates no suggestions. Paired review and editing require additional Mac grants.
+
+## Model and language controls · Phase 7E draft
+
+Choose Quality, Fast or Automatic under **Lemma → Settings** for new chats. In paired Safari expand **Model** above the composer and use **Use for new chats**. The Mac and each browser have their own default. In a saved chat the selector changes that conversation on both upgraded clients. Quality stays the initial default. Work remains Mac-only.
+
+An explicit output language applies to the current request. For checked translation, put the instruction first and the source after a colon or line break. For example, `请翻译成英文：请检查设备 DEMO-X742，工单编号 TEST-0194。` For a saved follow-up try “Translate the previous answer into Mandarin.” Direct translations and recognized strict output requests wait for validation before display. If Fast fails a check, you can choose Quality and retry.
+
+See [model configuration and local evaluation](MODELS.md) for routing, privacy, limitations and a copyable verification checklist.
+
+## Saved chats · Phase 7C draft
+
+Chat starts temporary. To keep a conversation, open **Saved chats** (⌘F) in the Mac sidebar and start a new one. Choose the scope first. Saved chats stay in this Mac account and never create memories automatically. A title comes from your first question, so rename sensitive titles before sharing access.
+
+For iPhone continuation, use matching candidate builds. In Personal, open remote permissions on the Mac and grant the paired browser read and write access to saved chats. Reload Safari, open history and select the same title. Reading grants access to **all eligible Personal chats**, including archived ones. Organization, deletion, export and each private source have separate controls. Work stays local. Temporary phone questions still stand alone.
+
+See [conversation privacy and verification](CONVERSATIONS.md) and [history recovery](HISTORY-RECOVERY.md).
 
 ## Conversation
 
@@ -76,7 +106,7 @@ Use the ID shown by `/memories`. IDs may skip numbers. Corrections and deletions
 
 If a memory has an optional list of `topics`, it appears in general chat only when the current question matches a keyword or phrase. Untagged memories remain available on every turn. Editing a memory retains its topic filter and marks it as user saved. Optional `source` values are `confirmed`, `inferred`, or `user`. An inference is a hypothesis. These labels describe the statement independently of its category. Document sharing is controlled separately by the research checkbox. Only items marked for research reach interactive document answers. They are never used for embeddings. Standalone query, ask, search, list and read ignore personal memory. Use `chat --no-memory --no-profile` to omit saved facts and profile text. Assistant settings still apply.
 
-Memory is plain UTF-8 JSON in `~/.config/local-intelligence/memory-personal.json` or `memory-work.json`, created on first save with owner-only file permissions. Keep secrets out. Each scope allows up to 50 entries or 4,096 UTF-8 bytes of text total, with 512 bytes per entry. Malformed or overly permissive stores are rejected. If needed use `--no-memory` while investigating.
+Memory is plain UTF-8 JSON in `~/.config/local-intelligence/memory-personal.json` or `memory-work.json`, created on first save with owner-only file permissions. Keep secrets out. Legacy scopes allow 50 records and 4,096 text bytes. [Advanced memory](MEMORY.md) allows 500 records and 65,536 text bytes per scope. Both limit each entry to 512 UTF-8 bytes. Malformed or overly permissive stores are rejected. If needed use `--no-memory` while investigating.
 
 ## Folder permissions
 
@@ -153,7 +183,7 @@ Use Lemma → Check for Updates or open Updates in the sidebar. Daily checks are
 
 For a local build, set LEMMA_RELEASE_KEY to a trusted Ed25519 public key file before running the build script. Without a pinned key only checking is available. Install the app in ~/Applications. The installer needs Xcode tools, Git, OpenSSH and the original Python installation. After approval it verifies the tag before checkout, runs offline tests, builds locally, checks the bundle identity and version, signs locally, backs up the previous app in ~/Library/Application Support/Lemma/Backups and restarts. Save any draft first. Updates leave the development checkout untouched.
 
-Maintainers should bump both version fields in macOS/Info.plist, review the commit and use an SSH-signed annotated Git tag matching the short version. Keep the signing key outside the repository. Signing a release authorizes its code to run on machines that trust this key.
+Follow [independent release authorization](RELEASES.md#preparing-authorizing-and-publishing). The web manifest includes the exact RC suffix. The native short version omits it. Check the immutable reviewed commit and independent public pin before installation.
 
 ## Private Safari chat preview
 
@@ -179,7 +209,7 @@ The optional per-user LaunchAgent runs a private copy of the remote chat worker 
 
 The initial install checks the current Tailscale user, origin and Mac node ID. The service rechecks them on startup and periodically. Use the same untagged personal Tailscale login on your phone. Do not enable Funnel. Only trust your own Mac and browser. The proxy identity header alone is insufficient. A local process can imitate proxy headers. Pair only on the HTTPS origin shown by the Mac. Do not share the pairing output.
 
-Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. A successful pairing replaces any previously paired browser. Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. Only the key persists in the browser. Chat cannot use files or memories. A paired browser can also request a signed update.
+Open the HTTPS address in regular Safari. The code has five attempts and expires after five minutes. Each successful pairing adds a separate device without inherited privileges. See [device controls](MULTI-DEVICE.md). Safari stores a non-exportable P-256 private key in IndexedDB. The Mac keeps the public key and a 180-day expiry. Each request signs a fresh challenge, origin, route and body. Trust applies to that browser profile, not to the physical phone. Someone with an unlocked browser can use this access. Clearing site data, using a different browser or losing the key requires pairing again. Leaving the page clears the displayed chat. The browser retains its pairing key and, if selected, a model-mode default. No transcript is stored there by the app. Saved sources require separate Mac authorization. Software updates require separate per-browser authorization from 0.7.3 onward.
 
 From the Mac use the installed control script with one of these commands:
 
@@ -190,6 +220,39 @@ python3 -IB "$HOME/Library/Application Support/Lemma/Remote/app/remote_service.p
 Replace status with pair for another code, revoke to cancel all trust and pending codes, stop to revoke and remove the login agent, or start to reinstall the agent. The phone's Forget browser button revokes that key. On a lost phone also remove the device in Tailscale. A Mac update or Python path change may require reinstalling the worker. This preview runs separately from desktop updates.
 
 For a developer installation on macOS, copy the reviewed source tree without Git history into the owner-only Remote/app directory above. Compile scripts/VerifyBrowser.swift as verify-browser there with xcrun swiftc. Run remote_service.py install from that directory. The private parent Remote must have mode 700. Run the test suite with LEMMA_LOOPBACK_TEST=1 to include loopback HTTP checks. The Web Crypto test requires Node and a compiled verifier.
+
+### Read-only Personal sources
+
+The native application includes a Mac control panel for the trusted browser service. After pairing, open **Personal → Remote access…** (**个人 → 远程访问…**) in the Mac sidebar. Each switch takes effect immediately for the current browser. Use **Turn off all sources** to withdraw every grant. Each new pairing starts with all switches off.
+
+Reload Safari after changing permissions. Pick one source for the next question. The picker resets to Temporary after sending. Earlier replies remain visible until you clear the chat or leave the page. The foreground preview stays stateless.
+
+| Source | What the paired browser can ask about |
+| --- | --- |
+| `profile` | The Personal profile. Its full bounded text can reach the local model. |
+| `memories` | Up to three matching Personal entries marked user or confirmed, including legacy entries. |
+| `inferred` | Up to three matching tentative entries. Replies carry an unconfirmed label. |
+| `notes` | Private reference text placed in `Remote/Notes`. |
+| `documents` | Approved text placed in `Remote/Documents`. |
+
+Under **Read-only libraries**, choose Documents or Reference notes. Select **Add file…** or **Add folder…**, review the selection and approve the copy. Lemma creates private snapshots under the current account. Importing files leaves the permission switches as they were. With the corresponding switch enabled, approved files become available immediately.
+
+- A folder approval takes one snapshot of its directly contained, account-owned UTF-8 .txt and .md files. Hidden files, links and subfolders are excluded. Later changes and new files in the original folder require another approval.
+- Each library supports up to 250 files, 8 MiB per file, 32 MiB total and 5,000 passages. Duplicate names block the batch. To refresh a copy, remove it first and approve the new version.
+- **Remove** moves the selected library copy to a private `Remote/removed-*` archive. The original stays in place. Existing private files placed directly in the worker's Notes or Documents directories also appear in the library. Treat those directories as shared with any browser granted that source.
+- Ask by keyword or give a filename for a summary. Review cited filenames and locations. Large files may receive partial coverage.
+
+Treat each grant as permission to learn information from that entire source through repeated questions. The phone receives answers and passage labels. The worker accepts no client path, scope, account, listing or write command. Document and note questions run without profile or memory context. The server rechecks authorization before returning results. Revocation cannot recall displayed text or stop inference already running.
+
+#### Upgrading from 0.7.1
+
+Follow [release operations](RELEASES.md) to install the approved 0.7.3 maintenance bootstrap first. A local installation folder is outside signed discovery. The worker manifest here targets v0.11.0-rc.1 and the desktop base version is 0.11.0. Only an authorized test account on the RC channel can see the candidate. Stable promotion requires a separate reviewed manifest and signed stable tag. The native app installs separately. Keep 0.7.2 desktop artwork and Dock behavior when testing.
+
+#### Mac verification and rollback
+
+Test in an isolated macOS account first. Stage a complete reviewed worker package using `web_release.package` with the existing pinned key and compiled verifier. Build the matching native app separately. Keep a backup of the previous app directory. Run `LEMMA_LOOPBACK_TEST=1 sh scripts/check.sh` on macOS. Check `status` and `check-chat` with Ollama running. Pair over private Serve, verify temporary chat, then grant one source at a time using fictional, distinct Personal, Work and second-account markers. Check citations, inference labels and absence of unrelated markers. Try both English and Simplified Chinese. Import a file and a folder, edit an original, verify the snapshot, then remove it and check that it disappears from retrieval. Disable access mid-answer, then re-pair and verify grants are empty. Repeat after user switching and service restart.
+
+Follow [recovery and downgrade preparation](RECOVERY.md#rollback) before replacing code. The local stop command revokes pairings. Older workers cannot revoke additional device records. Never restore a saved trust registry.
 
 ## Instances and updates
 
@@ -204,13 +267,17 @@ Lemma is the shared application. An instance is a private settings record in a m
 
 The personal record controls the Mac interface and the trusted phone interface. Each scope chooses its own reply preferences. The optional owner-only wallpaper.jpg lives beside the settings directory. Keep a separate copy in the private Remote directory for paired phones. Restart after changing settings. Never include account data, wallpapers, keys or trust records in the checkout. Guest access also requires an owner-only secondary.json in Remote with distinct host and guest login fields. Restrict sharing to the guest service port.
 
-Delete chat clears the current transcript and draft on that device. Lemma does not archive chats. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access remains disabled.
+Delete chat clears the current transcript and draft on that device. Manage saved chats separately in Saved chats. Deleting memories leaves previously saved answers intact. In Memory, review the selected scope before confirming Delete all memories. This clears the current Mac chat and that scope’s saved entries. It leaves other scopes, user profiles, reference files, backups and other devices alone. Remote memory access defaults to off.
 
-For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Check web updates in the Mac Updates sheet or Check for updates in the paired web chat. Confirm a specific version. The worker checks the signed Git tag and package version, runs tests, retains the previous code under Remote/previous-*/app and replaces only Remote/app. Reload the phone after the login service restarts. A failure after restart may require manual recovery. Keep the account logged in. No remote shell or signing key is needed. A listing alone does not authenticate a release.
+### Software updates
+
+Phase 7D.1 ships before saved conversations. The 0.7.3 maintenance target introduces a direct upgrade from the 0.7.1 stable updater. See [release management](RELEASES.md) for signing, one-time authorization, iPhone installation, channel limits and rollback. An approved release changes only web UI and worker code. Each account starts on Stable.
+
+For web updates, provision the initial Remote/app using web_release.package with a reviewed checkout, the pinned public verification key and the compiled browser verifier. Use Software updates on the authorized phone. A managed account uses its independent recovery agent. Keep the previous tree under Remote/previous-*/app. Signed web releases preserve the installed public key. Existing accounts without the agent can use the local stable updater.
 
 ## Remote development
 
-Use the development branch for Codex Cloud tasks. Run `sh scripts/check.sh` in a fresh checkout with Python 3.12 and Node 22. No setup downloads, model, secrets, real data or access to a Mac are required for Linux tests. GitHub Actions also builds the native application and runs isolated controller tests on macOS. Review changes before merging. Only a maintainer with the offline signing key should publish a release.
+Use the development branch for Codex Cloud tasks. Run `sh scripts/check.sh` in a fresh checkout with Python 3.12 and Node 22. No setup downloads, model, secrets, real data or access to a Mac are required for Linux tests. GitHub Actions also builds the native application and runs isolated controller tests on macOS. Review changes before merging. Publication requires independent owner approval and the trusted release authority.
 
 ### Portable instance artwork
 

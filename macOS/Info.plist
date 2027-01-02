@@ -4,8 +4,8 @@
 <key>CFBundleIdentifier</key><string>local.intelligence.desktop</string>
 <key>CFBundleExecutable</key><string>Lemma</string>
 <key>CFBundleName</key><string>Lemma</string>
-<key>CFBundleVersion</key><string>9</string>
-<key>CFBundleShortVersionString</key><string>0.7.2</string>
+<key>CFBundleVersion</key><string>16</string>
+<key>CFBundleShortVersionString</key><string>0.11.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Lemma.icns</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>

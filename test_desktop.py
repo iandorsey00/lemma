@@ -21,6 +21,9 @@ class DesktopTests(unittest.TestCase):
         prefs = patch.object(conversation, "PROFILE", profile)
         prefs.start()
         self.addCleanup(prefs.stop)
+        tags = patch("local_intelligence.inventory", return_value={local_intelligence.MODEL, local_intelligence.CHAT_MODEL})
+        tags.start()
+        self.addCleanup(tags.stop)
         self.session = desktop.Session()
 
     def send(self, action="ask", scope="personal", **kwargs):
@@ -115,15 +118,15 @@ class DesktopTests(unittest.TestCase):
     @patch("local_intelligence.chat", return_value="OK")
     def test_topic_privacy(self, model):
         entry = dict(text="May enjoy sailing", docs=False, kind="interest",
-                     source="inferred", topics=["boat", "帆船"])
+                     source="confirmed", topics=["boat", "帆船"])
         path = self.root / "memory-personal.json"
         path.touch(mode=0o600)
         path.write_text(json.dumps(dict(revision=1, items={"1": entry})))
-        self.assertEqual(self.send("memories")[0]["memories"][0]["source"], "inferred")
+        self.assertEqual(self.send("memories")[0]["memories"][0]["source"], "confirmed")
         for question in ("BOAT?", "你喜欢帆船吗"):
             self.send(text=question)
             record = model.call_args.args[1]["saved_memories"][0]
-            self.assertEqual(record["source"], "inferred")
+            self.assertEqual(record["source"], "confirmed")
             self.assertNotIn("topics", record)
         self.send(text="boathouse")
         self.assertNotIn("saved_memories", model.call_args.args[1])

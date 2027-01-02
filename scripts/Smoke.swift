@@ -35,7 +35,10 @@ import AppKit
     print("Dock artwork and fallback passed.")
     let app = Controller(resources: root)
     defer { app.shutdown() }
-    precondition(app.model == "qwen3.5:27b")
+    precondition(app.model == "quality")
+    app.model = "fast"
+    app.newChat()
+    precondition(app.model == "quality")
     app.update("add", id: "", text: "Cobalt", kind: "preference", docs: false) {}
     try await wait(app)
     precondition(app.facts.first?.text == "Cobalt")
